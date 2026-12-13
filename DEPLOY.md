@@ -206,7 +206,7 @@ pnpm dev
 
 ## 三、GitHub Actions 自动部署
 
-仓库自带 `.github/workflows/deploy.yml`。
+仓库自带 `.github/workflows/main.yml`。
 
 ### 1. 创建 Cloudflare API Token
 
@@ -225,16 +225,22 @@ GitHub 仓库 → **Settings** → **Secrets and variables** → **Actions**：
 
 | Secret | 说明 |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | 上一步创建的 Token |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID |
-| `NCM_COOKIE` | 可选，网易云 Cookie |
+| `CLOUDFLARE_API_TOKEN` | 上一步创建的 Token，必填 |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID，必填 |
+
+> `NCM_COOKIE`、`ACCESS_PASSWORD`、`NETEASE_API_BASE` 不属于 Action 必填项。需要时在 Cloudflare Dashboard → Worker → Variables and Secrets 中配置。
 
 ### 3. 触发
 
 - 推送到 `main` / `master`；
 - 或 Actions → **Deploy to Cloudflare Workers** → **Run workflow**。
 
-Workflow 使用 `cloudflare/wrangler-action@v3`，自动执行 `wrangler deploy` 并同步 `NCM_COOKIE`。
+Workflow 使用 `cloudflare/wrangler-action@v3`，自动执行：
+
+```text
+pnpm install --frozen-lockfile
+wrangler deploy
+```
 
 ---
 
