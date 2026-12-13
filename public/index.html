@@ -446,6 +446,8 @@
       <button data-player-action="comments" type="button"><svg><use href="#i-comment" /></svg><span>查看评论</span></button>
       <button data-player-action="mv" id="playerMoreMv" type="button" hidden><svg><use href="#i-video" /></svg><span>播放 MV</span></button>
       <button data-player-action="desktop-lyrics" type="button"><svg><use href="#i-monitor" /></svg><span>桌面歌词</span></button>
+      <button data-player-action="rate" type="button"><svg><use href="#i-clock" /></svg><span data-rate-label>播放速度 1.0×</span></button>
+      <button data-player-action="ab" type="button"><svg><use href="#i-list" /></svg><span data-ab-label>AB 循环</span></button>
       <button data-player-action="sleep" type="button"><svg><use href="#i-clock" /></svg><span>睡眠定时</span></button>
       <a data-player-action="external" href="https://music.163.com" target="_blank" rel="noreferrer"><svg><use href="#i-external" /></svg><span>在网易云打开</span></a>
     </div>
@@ -802,6 +804,21 @@
         </header>
         <div class="quality-sheet-song" id="qualitySheetSong"></div>
         <div class="quality-sheet-options" id="qualitySheetOptions"></div>
+      </section>
+    </div>
+
+    <div class="app-modal update-modal" id="updateModal" hidden>
+      <div class="app-modal-backdrop" data-close-modal="update"></div>
+      <section class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+        <header class="app-modal-head">
+          <div><p class="eyebrow">UPDATE</p><h2 id="updateTitle">发现新版本</h2></div>
+          <button class="icon-button" data-close-modal="update" type="button" aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+        </header>
+        <div class="update-body" id="updateBody"></div>
+        <footer class="update-actions">
+          <button class="ghost-button" data-close-modal="update" type="button">取消</button>
+          <a class="primary-button" id="updateDownload" href="https://github.com/HuaBofeng/neteasemusic-cloudflare/releases" target="_blank" rel="noreferrer">前往下载</a>
+        </footer>
       </section>
     </div>
 

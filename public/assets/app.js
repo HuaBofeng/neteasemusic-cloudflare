@@ -78,6 +78,11 @@
     apiConfigured: false,
     level: readPref("yx-level", "exhigh"),
     volume: Number(readPref("yx-volume", "0.8")),
+    playbackRate: Number(readPref("sy-playback-rate", "1")) || 1,
+    abLoopA: null,
+    abLoopB: null,
+    accent: readPref("sy-accent", "#ff5b62"),
+    checkUpdateOnStart: readPref("sy-check-update", "1") !== "0",
     toastTimer: 0,
     qrKey: "",
     qrTimer: 0,
@@ -320,7 +325,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.1.0";
+  const APP_VERSION = "2.4.0";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -390,8 +395,12 @@
     updatePlayerIcon();
     updatePlayModeUI();
     updateProgressUI(0, 0);
+    applyAccent();
     applyTheme();
     startSpectrum();
+    audio.playbackRate = state.playbackRate;
+    updatePlaybackRateUI();
+    updateABLoopUI();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
@@ -412,6 +421,9 @@
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) savePlayback();
     });
+    if (state.checkUpdateOnStart) {
+      setTimeout(() => checkUpdate(null, true), 3200);
+    }
   }
 
   function bindEvents() {
@@ -740,6 +752,17 @@
     });
 
     audio.addEventListener("timeupdate", () => {
+      if (
+        state.abLoopA !== null &&
+        state.abLoopB !== null &&
+        audio.currentTime >= state.abLoopB
+      ) {
+        try {
+          audio.currentTime = state.abLoopA;
+        } catch {
+          /* ignore */
+        }
+      }
       updateProgressUI(audio.currentTime || 0, state.duration);
       updateActiveLyric(audio.currentTime || 0);
       scheduleSavePlayback();
@@ -1792,6 +1815,15 @@
       return;
     }
 
+    const resetAccent = event.target.closest("[data-reset-accent]");
+    if (resetAccent) {
+      state.accent = "#ff5b62";
+      writePref("sy-accent", state.accent);
+      applyAccent();
+      renderSettingsPage();
+      return;
+    }
+
     const themeMode = event.target.closest("[data-theme-mode]");
     if (themeMode) {
       state.theme = themeMode.dataset.themeMode;
@@ -1841,6 +1873,9 @@
         state.fadeEnabled = !state.fadeEnabled;
         writePref("sy-fade", state.fadeEnabled ? "1" : "0");
         if (!state.fadeEnabled) audio.volume = state.volume;
+      } else if (toggleSetting.dataset.toggleSetting === "check-update") {
+        state.checkUpdateOnStart = !state.checkUpdateOnStart;
+        writePref("sy-check-update", state.checkUpdateOnStart ? "1" : "0");
       }
       renderSettingsPage();
       return;
@@ -3302,43 +3337,86 @@
     return 0;
   }
 
-  async function checkUpdate(button) {
+  async function checkUpdate(button, silent = false) {
     const status = document.getElementById("settingsUpdateStatus");
-    if (status) {
+    if (status && !silent) {
       status.hidden = false;
       status.className = "settings-update-status";
       status.textContent = "正在检查更新…";
     }
     if (button) button.disabled = true;
     try {
-      const response = await fetch(
-        "https://api.github.com/repos/HuaBofeng/neteasemusic-cloudflare/contents/package.json?ref=main",
-        { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" }
-      );
-      if (!response.ok) throw new Error("GitHub HTTP " + response.status);
-      const payload = await response.json();
-      const binary = atob(String(payload.content || "").replace(/\s/g, ""));
-      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-      const remote = JSON.parse(new TextDecoder().decode(bytes));
-      const latest = String(remote.version || "");
+      let latest = "";
+      let notes = "";
+      let downloadUrl = REPO_URL + "/releases";
+      let prerelease = false;
+      try {
+        const releaseResponse = await fetch(
+          "https://api.github.com/repos/HuaBofeng/neteasemusic-cloudflare/releases/latest",
+          { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" }
+        );
+        if (releaseResponse.ok) {
+          const release = await releaseResponse.json();
+          latest = String(release.tag_name || "").replace(/^v/i, "");
+          notes = String(release.body || "");
+          downloadUrl = String(release.html_url || downloadUrl);
+          prerelease = Boolean(release.prerelease);
+        }
+      } catch {
+        /* fall back to package.json */
+      }
+      if (!latest) {
+        const response = await fetch(
+          "https://api.github.com/repos/HuaBofeng/neteasemusic-cloudflare/contents/package.json?ref=main",
+          { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" }
+        );
+        if (!response.ok) throw new Error("GitHub HTTP " + response.status);
+        const payload = await response.json();
+        const binary = atob(String(payload.content || "").replace(/\s/g, ""));
+        const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+        const remote = JSON.parse(new TextDecoder().decode(bytes));
+        latest = String(remote.version || "");
+      }
       if (!latest) throw new Error("远程版本号为空");
-      if (status) {
-        if (compareVersion(latest, APP_VERSION) > 0) {
+      const hasNew = compareVersion(latest, APP_VERSION) > 0;
+      if (status && !silent) {
+        if (hasNew) {
           status.className = "settings-update-status is-new";
-          status.innerHTML = `发现新版本 <a href="${REPO_URL}/releases" target="_blank" rel="noreferrer">v${esc(latest)}</a>，当前 v${APP_VERSION}`;
+          status.innerHTML = `发现新版本 <a href="${downloadUrl}" target="_blank" rel="noreferrer">v${esc(latest)}</a>，当前 v${APP_VERSION}`;
         } else {
           status.className = "settings-update-status is-latest";
           status.textContent = `已是最新版本 v${APP_VERSION}`;
         }
       }
+      if (hasNew) {
+        showUpdateDialog({
+          current: APP_VERSION,
+          latest,
+          notes: notes || "该版本暂无发布说明，请前往 GitHub Releases 查看。",
+          url: downloadUrl,
+          prerelease
+        });
+      }
     } catch {
-      if (status) {
+      if (status && !silent) {
         status.className = "settings-update-status is-error";
         status.innerHTML = `检查失败，请前往 <a href="${REPO_URL}" target="_blank" rel="noreferrer">GitHub</a> 查看`;
       }
     } finally {
       if (button) button.disabled = false;
     }
+  }
+
+  function showUpdateDialog(info) {
+    const body = document.getElementById("updateBody");
+    const link = document.getElementById("updateDownload");
+    if (!body) return;
+    body.innerHTML = `
+      <div class="update-version"><span>当前 v${esc(info.current)}</span><span>→</span><span class="new">v${esc(info.latest)}</span>${info.prerelease ? "<span>测试版</span>" : ""}</div>
+      ${info.prerelease ? '<p class="copyright-note">这是预发布版本，可能包含未完成功能。</p>' : ""}
+      <pre class="update-notes">${esc(info.notes)}</pre>`;
+    if (link) link.href = info.url || REPO_URL + "/releases";
+    openAppModal("update");
   }
 
   async function toggleChangelog(button) {
@@ -3408,6 +3486,7 @@
               <button class="${theme === "dark" ? "active" : ""}" data-theme-mode="dark" type="button">${icon("moon")}深色</button>
             </div>
             <div class="setting-row"><span>封面主题色自适应</span><button class="setting-toggle ${state.adaptiveColor ? "on" : ""}" data-toggle-setting="adaptive" type="button" aria-label="封面主题色自适应"></button></div>
+            <div class="setting-row"><span>强调色</span><div class="accent-control"><input id="settingsAccent" type="color" value="${state.accent}" /><button class="ghost-button" data-reset-accent type="button">默认</button></div></div>
           </section>
           <section class="setting-card">
             <h3>播放</h3>
@@ -3455,6 +3534,7 @@
             <div class="setting-row"><span>检查更新</span><button class="ghost-button" data-check-update type="button">检查更新</button></div>
             <div class="setting-row"><span>更新日志</span><button class="ghost-button" data-toggle-changelog type="button">查看更新日志</button></div>
             <div class="settings-update-status" id="settingsUpdateStatus" hidden></div>
+            <div class="setting-row"><span>启动时检查更新</span><button class="setting-toggle ${state.checkUpdateOnStart ? "on" : ""}" data-toggle-setting="check-update" type="button" aria-label="启动时检查更新"></button></div>
             <div class="settings-changelog" id="settingsChangelog" hidden></div>
             <div class="setting-row"><span>数据接口</span><span>${state.dataSource === "api" ? "NeteaseCloudMusicApi Enhanced" : "网易云官方直连"}</span></div>
             <div class="setting-row"><span>第三方项目</span><span>NeteaseCloudMusicApi Enhanced</span></div>
@@ -3864,6 +3944,10 @@
       else showToast("当前歌曲没有 MV");
     } else if (action === "desktop-lyrics") {
       openDesktopLyrics();
+    } else if (action === "rate") {
+      cyclePlaybackRate();
+    } else if (action === "ab") {
+      cycleABLoop();
     } else if (action === "sleep") {
       cycleSleepTimer();
     }
@@ -4186,6 +4270,22 @@
 
   /* ---------------- theme / color / spectrum ---------------- */
 
+  function applyAccent() {
+    const color = /^#[0-9a-f]{6}$/i.test(state.accent)
+      ? state.accent
+      : "#ff5b62";
+    const value = color.slice(1);
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    const mix = (channel) => Math.round(channel + (255 - channel) * 0.38);
+    document.documentElement.style.setProperty("--accent", color);
+    document.documentElement.style.setProperty(
+      "--accent-soft",
+      `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`
+    );
+  }
+
   function applyTheme() {
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const resolved =
@@ -4330,7 +4430,8 @@
       qualitySheet: $("qualitySheetModal"),
       profileEdit: $("profileEditModal"),
       cloudMatch: $("cloudMatchModal"),
-      songDetail: $("songDetailModal")
+      songDetail: $("songDetailModal"),
+      update: $("updateModal")
     };
     const modal = map[name];
     if (modal) modal.hidden = false;
@@ -4366,6 +4467,9 @@
       if (modal) modal.hidden = true;
     } else if (name === "songDetail") {
       const modal = $("songDetailModal");
+      if (modal) modal.hidden = true;
+    } else if (name === "update") {
+      const modal = $("updateModal");
       if (modal) modal.hidden = true;
     }
   }
@@ -4700,6 +4804,10 @@
       const files = Array.from(event.target.files || []);
       if (files.length) await addLocalFiles(files);
       event.target.value = "";
+    } else if (event.target.id === "settingsAccent") {
+      state.accent = event.target.value;
+      writePref("sy-accent", state.accent);
+      applyAccent();
     } else if (event.target.id === "settingsQuality") {
       setQuality(event.target.value);
       showToast("默认音质已更新");
@@ -5513,6 +5621,8 @@
       audio.volume = state.fadeEnabled ? 0 : state.volume;
       audio.src = data.audio.url;
       audio.load();
+      audio.playbackRate = state.playbackRate;
+      resetABLoop();
       loadLyrics(state.current.id);
       updateMediaSession(state.current);
       recordRecent(state.current);
@@ -5784,6 +5894,65 @@
       '[data-player-action="sleep"] span'
     );
     if (menuLabel) menuLabel.textContent = "睡眠定时";
+  }
+
+  const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+
+  function updatePlaybackRateUI() {
+    const label = els.playerMoreMenu?.querySelector("[data-rate-label]");
+    if (label) label.textContent = `播放速度 ${state.playbackRate.toFixed(2).replace(/0$/, "")}×`;
+  }
+
+  function cyclePlaybackRate() {
+    const index = PLAYBACK_RATES.indexOf(state.playbackRate);
+    const next = PLAYBACK_RATES[(index + 1) % PLAYBACK_RATES.length];
+    state.playbackRate = next;
+    audio.playbackRate = next;
+    writePref("sy-playback-rate", String(next));
+    updatePlaybackRateUI();
+    showToast(`播放速度 ${next.toFixed(2).replace(/0$/, "")}×`);
+  }
+
+  function updateABLoopUI() {
+    const label = els.playerMoreMenu?.querySelector("[data-ab-label]");
+    if (!label) return;
+    if (state.abLoopA === null) {
+      label.textContent = "AB 循环";
+    } else if (state.abLoopB === null) {
+      label.textContent = `AB：A ${formatTime(state.abLoopA)}，再点设 B`;
+    } else {
+      label.textContent = `AB 循环 ${formatTime(state.abLoopA)}–${formatTime(state.abLoopB)}`;
+    }
+  }
+
+  function resetABLoop() {
+    state.abLoopA = null;
+    state.abLoopB = null;
+    updateABLoopUI();
+  }
+
+  function cycleABLoop() {
+    if (!state.current) {
+      showToast("先播放一首歌");
+      return;
+    }
+    const now = audio.currentTime || 0;
+    if (state.abLoopA === null) {
+      state.abLoopA = now;
+      state.abLoopB = null;
+      showToast(`A 点已设为 ${formatTime(now)}`);
+    } else if (state.abLoopB === null) {
+      if (now <= state.abLoopA + 0.5) {
+        showToast("B 点需要晚于 A 点");
+        return;
+      }
+      state.abLoopB = now;
+      showToast(`AB 循环：${formatTime(state.abLoopA)} – ${formatTime(now)}`);
+    } else {
+      resetABLoop();
+      showToast("AB 循环已关闭");
+    }
+    updateABLoopUI();
   }
 
   function cycleSleepTimer() {
