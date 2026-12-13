@@ -320,7 +320,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.0.9";
+  const APP_VERSION = "2.1.0";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -337,6 +337,13 @@
     const inner = els.page?.querySelector(".page-inner");
     if (!inner || inner.querySelector(".page-copyright")) return;
     inner.insertAdjacentHTML("beforeend", PAGE_COPYRIGHT_HTML);
+  }
+
+  function syncModalLayer() {
+    const hasModal =
+      Boolean(document.querySelector(".app-modal:not([hidden])")) ||
+      Boolean(els.loginModal && !els.loginModal.hidden);
+    document.body.classList.toggle("modal-open", hasModal);
   }
 
   init();
@@ -374,6 +381,12 @@
       subtree: true
     });
     ensurePageCopyright();
+    new MutationObserver(syncModalLayer).observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden"]
+    });
+    syncModalLayer();
     updatePlayerIcon();
     updatePlayModeUI();
     updateProgressUI(0, 0);

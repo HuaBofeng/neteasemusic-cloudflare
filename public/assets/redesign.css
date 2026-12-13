@@ -3254,3 +3254,158 @@ body.mobile-drawer-open {
   font-size: 11px;
   line-height: 1.55;
 }
+
+
+/* Performance: defer off-screen rendering and let the browser skip large lists. */
+.song-row,
+.parse-track-block,
+.cloud-row,
+.local-row,
+.queue-page-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 64px;
+}
+
+.playlist-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 230px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ============================================================
+   Window stacking + motion system
+   Priority: content < player < tabbar < queue < now playing
+             < drawer < modal < login < menus < suggestions < toast
+   ============================================================ */
+:root {
+  --z-topbar: 50;
+  --z-player: 60;
+  --z-tabbar: 70;
+  --z-queue: 75;
+  --z-now-playing: 90;
+  --z-drawer: 200;
+  --z-modal: 300;
+  --z-login: 320;
+  --z-context: 340;
+  --z-menu: 360;
+  --z-suggest: 380;
+  --z-toast: 500;
+  --motion-fast: 140ms;
+  --motion-base: 220ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+.topbar { z-index: var(--z-topbar); }
+.player { z-index: var(--z-player); }
+.mobile-tabbar { z-index: var(--z-tabbar); }
+.queue-drawer { z-index: var(--z-queue); }
+.now-playing { z-index: var(--z-now-playing); }
+.mobile-drawer { z-index: var(--z-drawer); }
+.app-modal { z-index: var(--z-modal); }
+.login-modal { z-index: var(--z-login); }
+.song-context-menu { z-index: var(--z-context); }
+.player-more-menu,
+.account-menu { z-index: var(--z-menu); }
+.search-suggest { z-index: var(--z-suggest); }
+.toast { z-index: var(--z-toast); }
+
+body.modal-open {
+  overflow: hidden;
+}
+
+body.modal-open .page {
+  overflow: hidden;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-inner {
+    animation: page-enter var(--motion-base) var(--ease-out) backwards;
+  }
+
+  .app-modal-backdrop,
+  .login-backdrop {
+    animation: overlay-enter var(--motion-base) ease-out both;
+  }
+
+  .app-modal:not([hidden]) .comments-dialog,
+  .app-modal:not([hidden]) .mv-dialog,
+  .app-modal:not([hidden]) .playlist-dialog,
+  .app-modal:not([hidden]) .quality-sheet,
+  .app-modal:not([hidden]) .song-detail-dialog,
+  .login-modal:not([hidden]) .login-dialog {
+    animation: dialog-enter var(--motion-base) var(--ease-out) both;
+  }
+
+  .song-context-menu:not([hidden]),
+  .player-more-menu:not([hidden]),
+  .account-menu:not([hidden]),
+  .search-suggest:not([hidden]) {
+    animation: menu-enter var(--motion-fast) var(--ease-out) both;
+  }
+
+  .toast:not(:empty) {
+    animation: toast-enter var(--motion-fast) var(--ease-out) both;
+  }
+
+  .queue-drawer:not([hidden]) {
+    animation: drawer-enter var(--motion-base) var(--ease-out) both;
+  }
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes overlay-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dialog-enter {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes menu-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toast-enter {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes drawer-enter {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (hover: none) {
+  .nav-item:hover,
+  .playlist-card:hover,
+  .primary-button:hover,
+  .ghost-button:hover,
+  .feature-card:hover,
+  .center-card:hover {
+    transform: none;
+  }
+}

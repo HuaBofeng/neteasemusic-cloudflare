@@ -1,11 +1,9 @@
-const CACHE = "shengyu-v3";
+const CACHE = "shengyu-v4";
 const SHELL = [
   "/",
   "/index.html",
-  "/assets/app.js",
-  "/assets/styles.css",
-  "/assets/redesign.css",
-  "/assets/qrcode.js",
+  "/assets/app.bundle.min.js",
+  "/assets/app.bundle.min.css",
   "/assets/favicon.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
