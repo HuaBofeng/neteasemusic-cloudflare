@@ -315,7 +315,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.3";
+  const APP_VERSION = "2.6.4";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -444,6 +444,10 @@
     $("qualitySheetModal")?.addEventListener("click", (event) => {
       const action = event.target.closest("[data-quality-action]");
       if (action) runQualityAction(action);
+    });
+    $("updateNoticeConfirm")?.addEventListener("click", dismissUpdateNotice);
+    document.querySelectorAll("[data-dismiss-update]").forEach((button) => {
+      button.addEventListener("click", dismissUpdateNotice);
     });
 
     document.querySelectorAll(".nav-item[data-route]").forEach((button) => {
@@ -817,6 +821,7 @@
         tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
       if (event.key === "Escape") {
+        dismissUpdateNotice();
         closeSongContextMenu();
         closeMobileDrawer();
         if (!els.loginModal.hidden) closeLogin();
@@ -3316,56 +3321,26 @@
     }
   }
 
-  function ensureUpdateModal() {
-    let modal = document.getElementById("updateModal");
-    if (modal) return modal;
-    document.body.insertAdjacentHTML(
-      "beforeend",
-      `<div class="app-modal update-modal" id="updateModal">
-        <div class="app-modal-backdrop" data-close-modal="update"></div>
-        <section class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
-          <header class="app-modal-head">
-            <div><p class="eyebrow">UPDATE</p><h2 id="updateTitle">发现新版本</h2></div>
-            <button class="icon-button" data-close-modal="update" type="button" aria-label="关闭">×</button>
-          </header>
-          <div class="update-body" id="updateBody"></div>
-          <footer class="update-actions">
-            <button class="ghost-button" data-close-modal="update" type="button">取消</button>
-            <a class="primary-button" id="updateDownload" href="https://github.com/HuaBofeng/neteasemusic-cloudflare/releases" target="_blank" rel="noreferrer">前往下载</a>
-          </footer>
-        </section>
-      </div>`
-    );
-    modal = document.getElementById("updateModal");
-    modal.addEventListener("click", (event) => {
-      if (event.target.closest("[data-close-modal=update]")) {
-        modal.hidden = true;
-        document.body.classList.remove("modal-open");
-      }
-    });
-    return modal;
+  function dismissUpdateNotice() {
+    const notice = document.getElementById("updateNotice");
+    if (notice) notice.hidden = true;
   }
 
   function showUpdateDialog(info) {
-    const modal = ensureUpdateModal();
-    const body = document.getElementById("updateBody");
-    const link = document.getElementById("updateDownload");
-    if (!body || !modal) {
-      showToast("更新窗口加载失败，请前往 GitHub Releases");
+    const notice = document.getElementById("updateNotice");
+    const title = document.getElementById("updateNoticeTitle");
+    const text = document.getElementById("updateNoticeText");
+    const link = document.getElementById("updateNoticeLink");
+    if (!notice || !title || !text) {
+      showToast(`发现新版本 v${info.latest}，请前往 GitHub Releases`);
       return;
     }
-    body.innerHTML = `
-      <div class="update-version"><span>当前 v${esc(info.current)}</span><span>→</span><span class="new">v${esc(info.latest)}</span>${info.prerelease ? "<span>测试版</span>" : ""}</div>
-      ${info.prerelease ? '<p class="copyright-note">这是预发布版本，可能包含未完成功能。</p>' : ""}
-      <pre class="update-notes">${esc(String(info.notes || "").slice(0, 20000))}</pre>`;
+    title.textContent = `发现新版本 v${info.latest}`;
+    text.textContent =
+      String(info.notes || "").trim().slice(0, 600) ||
+      `当前 v${info.current}，建议前往 GitHub 查看更新内容。`;
     if (link) link.href = info.url || REPO_URL + "/releases";
-    modal.hidden = false;
-    modal.removeAttribute("hidden");
-    modal.style.display = "grid";
-    modal.style.zIndex = "510";
-    document.body.classList.add("modal-open");
-    const close = modal.querySelector(".app-modal-head .icon-button");
-    setTimeout(() => close?.focus({ preventScroll: true }), 30);
+    notice.hidden = false;
   }
 
   async function toggleChangelog(button) {
@@ -4387,7 +4362,6 @@
       profileEdit: $("profileEditModal"),
       cloudMatch: $("cloudMatchModal"),
       songDetail: $("songDetailModal"),
-      update: $("updateModal")
     };
     const modal = map[name];
     if (modal) modal.hidden = false;
@@ -4421,9 +4395,6 @@
       if (modal) modal.hidden = true;
     } else if (name === "songDetail") {
       const modal = $("songDetailModal");
-      if (modal) modal.hidden = true;
-    } else if (name === "update") {
-      const modal = $("updateModal");
       if (modal) modal.hidden = true;
     }
   }

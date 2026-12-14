@@ -786,20 +786,17 @@
       </section>
     </div>
 
-    <div class="app-modal update-modal" id="updateModal" hidden>
-      <div class="app-modal-backdrop" data-close-modal="update"></div>
-      <section class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
-        <header class="app-modal-head">
-          <div><p class="eyebrow">UPDATE</p><h2 id="updateTitle">发现新版本</h2></div>
-          <button class="icon-button" data-close-modal="update" type="button" aria-label="关闭"><svg><use href="#i-close" /></svg></button>
-        </header>
-        <div class="update-body" id="updateBody"></div>
-        <footer class="update-actions">
-          <button class="ghost-button" data-close-modal="update" type="button">取消</button>
-          <a class="primary-button" id="updateDownload" href="https://github.com/HuaBofeng/neteasemusic-cloudflare/releases" target="_blank" rel="noreferrer">前往下载</a>
-        </footer>
-      </section>
-    </div>
+    <aside class="update-notice" id="updateNotice" hidden role="status" aria-live="polite">
+      <div class="update-notice-head">
+        <div><p class="eyebrow">UPDATE</p><strong id="updateNoticeTitle">发现新版本</strong></div>
+        <button class="icon-button" data-dismiss-update type="button" aria-label="关闭更新通知"><svg><use href="#i-close" /></svg></button>
+      </div>
+      <p class="update-notice-text" id="updateNoticeText"></p>
+      <div class="update-notice-actions">
+        <a class="ghost-button" id="updateNoticeLink" href="https://github.com/HuaBofeng/neteasemusic-cloudflare/releases" target="_blank" rel="noreferrer">前往下载</a>
+        <button class="primary-button" id="updateNoticeConfirm" type="button">知道了</button>
+      </div>
+    </aside>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
