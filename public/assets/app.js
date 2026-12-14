@@ -131,6 +131,7 @@
     searchLoading: false,
     searchSuggest: [],
     searchSuggestTimer: 0,
+    searchSuggestSeq: 0,
     playlistSongs: [],
     playlistData: null,
     playlistOffset: 0,
@@ -314,7 +315,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.2";
+  const APP_VERSION = "2.6.3";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -464,7 +465,8 @@
       const q = els.searchInput.value.trim();
       if (!q) return;
       recordSearch(q);
-      els.searchSuggest.hidden = true;
+      dismissSearchSuggest();
+      els.searchInput.blur();
       navigate(`search?q=${encodeURIComponent(q)}`);
     });
 
@@ -472,7 +474,7 @@
       clearTimeout(state.searchSuggestTimer);
       const q = els.searchInput.value.trim();
       if (!q) {
-        els.searchSuggest.hidden = true;
+        dismissSearchSuggest();
         return;
       }
       state.searchSuggestTimer = setTimeout(() => updateSearchSuggest(q), 220);
@@ -487,12 +489,13 @@
       const keyword = button.dataset.suggestKeyword;
       els.searchInput.value = keyword;
       recordSearch(keyword);
-      els.searchSuggest.hidden = true;
+      dismissSearchSuggest();
+      els.searchInput.blur();
       navigate(`search?q=${encodeURIComponent(keyword)}`);
     });
     document.addEventListener("click", (event) => {
       if (!event.target.closest("#searchSuggest") && !event.target.closest("#searchForm")) {
-        els.searchSuggest.hidden = true;
+        dismissSearchSuggest();
       }
     });
 
@@ -3609,9 +3612,21 @@
     }
   }
 
+  function dismissSearchSuggest() {
+    clearTimeout(state.searchSuggestTimer);
+    state.searchSuggestSeq += 1;
+    els.searchSuggest.hidden = true;
+  }
+
   async function updateSearchSuggest(q) {
+    const seq = ++state.searchSuggestSeq;
+    if (!q) {
+      els.searchSuggest.hidden = true;
+      return;
+    }
     try {
       const data = await api(`/api/search/suggest?q=${encodeURIComponent(q)}`);
+      if (seq !== state.searchSuggestSeq) return;
       const items = data.items || [];
       if (!items.length) {
         els.searchSuggest.hidden = true;
@@ -3629,9 +3644,9 @@
           )
           .join("")}
         <button class="suggest-all" data-suggest-keyword="${esc(q)}" type="button">${icon("search")}搜索“${esc(q)}”</button>`;
-      els.searchSuggest.hidden = false;
+      if (seq === state.searchSuggestSeq) els.searchSuggest.hidden = false;
     } catch {
-      els.searchSuggest.hidden = true;
+      if (seq === state.searchSuggestSeq) els.searchSuggest.hidden = true;
     }
   }
 
