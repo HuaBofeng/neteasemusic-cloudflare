@@ -3290,6 +3290,7 @@ body.mobile-drawer-open {
   --z-menu: 360;
   --z-suggest: 380;
   --z-toast: 500;
+  --z-update: 510;
   --motion-fast: 140ms;
   --motion-base: 220ms;
   --motion-slow: 320ms;
@@ -3411,3 +3412,5 @@ body.modal-open .page {
 .update-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 html[data-theme="light"] .update-dialog { background: #fff; }
 html[data-theme="light"] .update-body, html[data-theme="light"] .update-notes { color: #43536a; }
+
+.update-modal { z-index: var(--z-update); }

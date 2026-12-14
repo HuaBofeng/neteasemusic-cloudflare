@@ -314,7 +314,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.0";
+  const APP_VERSION = "2.6.1";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -3284,21 +3284,62 @@
         status.className = "settings-update-status is-error";
         status.innerHTML = `检查失败，请前往 <a href="${REPO_URL}" target="_blank" rel="noreferrer">GitHub</a> 查看`;
       }
+      if (!silent) showToast("检查更新失败，请稍后重试");
     } finally {
       if (button) button.disabled = false;
     }
   }
 
+  function ensureUpdateModal() {
+    let modal = document.getElementById("updateModal");
+    if (modal) return modal;
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="app-modal update-modal" id="updateModal">
+        <div class="app-modal-backdrop" data-close-modal="update"></div>
+        <section class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+          <header class="app-modal-head">
+            <div><p class="eyebrow">UPDATE</p><h2 id="updateTitle">发现新版本</h2></div>
+            <button class="icon-button" data-close-modal="update" type="button" aria-label="关闭">×</button>
+          </header>
+          <div class="update-body" id="updateBody"></div>
+          <footer class="update-actions">
+            <button class="ghost-button" data-close-modal="update" type="button">取消</button>
+            <a class="primary-button" id="updateDownload" href="https://github.com/HuaBofeng/neteasemusic-cloudflare/releases" target="_blank" rel="noreferrer">前往下载</a>
+          </footer>
+        </section>
+      </div>`
+    );
+    modal = document.getElementById("updateModal");
+    modal.addEventListener("click", (event) => {
+      if (event.target.closest("[data-close-modal=update]")) {
+        modal.hidden = true;
+        document.body.classList.remove("modal-open");
+      }
+    });
+    return modal;
+  }
+
   function showUpdateDialog(info) {
+    const modal = ensureUpdateModal();
     const body = document.getElementById("updateBody");
     const link = document.getElementById("updateDownload");
-    if (!body) return;
+    if (!body || !modal) {
+      showToast("更新窗口加载失败，请前往 GitHub Releases");
+      return;
+    }
     body.innerHTML = `
       <div class="update-version"><span>当前 v${esc(info.current)}</span><span>→</span><span class="new">v${esc(info.latest)}</span>${info.prerelease ? "<span>测试版</span>" : ""}</div>
       ${info.prerelease ? '<p class="copyright-note">这是预发布版本，可能包含未完成功能。</p>' : ""}
-      <pre class="update-notes">${esc(info.notes)}</pre>`;
+      <pre class="update-notes">${esc(String(info.notes || "").slice(0, 20000))}</pre>`;
     if (link) link.href = info.url || REPO_URL + "/releases";
-    openAppModal("update");
+    modal.hidden = false;
+    modal.removeAttribute("hidden");
+    modal.style.display = "grid";
+    modal.style.zIndex = "510";
+    document.body.classList.add("modal-open");
+    const close = modal.querySelector(".app-modal-head .icon-button");
+    setTimeout(() => close?.focus({ preventScroll: true }), 30);
   }
 
   async function toggleChangelog(button) {
