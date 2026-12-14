@@ -3414,3 +3414,130 @@ html[data-theme="light"] .update-dialog { background: #fff; }
 html[data-theme="light"] .update-body, html[data-theme="light"] .update-notes { color: #43536a; }
 
 .update-modal { z-index: var(--z-update); }
+
+
+/* ============================================================
+   Touch / hybrid desktop (Windows touch laptops, touch monitors)
+   ============================================================ */
+html.touch-capable {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.touch-capable .row-actions-cell {
+  opacity: 1;
+}
+
+html.touch-capable button,
+html.touch-capable a,
+html.touch-capable input[type="range"],
+html.touch-capable .song-row,
+html.touch-capable .playlist-card,
+html.touch-capable .nav-item {
+  touch-action: manipulation;
+}
+
+html.touch-capable .song-row {
+  min-height: 60px;
+}
+
+html.touch-capable .row-parse,
+html.touch-capable .row-like,
+html.touch-capable .row-more {
+  flex: 0 0 36px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+html.touch-capable .player-controls {
+  gap: 12px;
+}
+
+html.touch-capable .player-controls .icon-button {
+  width: 38px;
+  height: 38px;
+}
+
+html.touch-capable .play-button {
+  width: 44px;
+  height: 44px;
+}
+
+html.touch-capable .topbar .icon-button,
+html.touch-capable .player .icon-button {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+html.touch-capable .nav-item {
+  min-height: 42px;
+}
+
+html.touch-capable .app-modal .icon-button {
+  min-width: 38px;
+  min-height: 38px;
+}
+
+html.touch-capable .ghost-button,
+html.touch-capable .primary-button {
+  min-height: 36px;
+}
+
+html.touch-capable .app-modal {
+  overscroll-behavior: contain;
+}
+
+html.touch-capable .app-modal-backdrop {
+  touch-action: none;
+}
+
+html.touch-capable .queue-drawer,
+html.touch-capable .now-playing,
+html.touch-capable .mobile-drawer-panel {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.touch-capable input[type="range"] {
+  height: 24px;
+}
+
+html.touch-capable input[type="range"]::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+}
+
+/* While the last input was touch, do not leave desktop hover states stuck. */
+html.using-touch .song-row:hover,
+html.using-touch .playlist-card:hover,
+html.using-touch .nav-item:hover,
+html.using-touch .feature-card:hover,
+html.using-touch .center-card:hover {
+  background-color: transparent;
+  transform: none;
+}
+
+html.using-touch .song-row:active {
+  background: rgba(148, 171, 210, 0.1);
+}
+
+html.using-touch .primary-button:hover,
+html.using-touch .ghost-button:hover,
+html.using-touch .icon-button:hover,
+html.using-touch .play-button:hover {
+  transform: none;
+}
+
+html.using-touch .play-button:active {
+  transform: scale(0.96);
+  background: #fff;
+}
+
+html.using-touch .song-context-menu,
+html.using-touch .player-more-menu,
+html.using-touch .account-menu {
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

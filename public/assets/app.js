@@ -314,7 +314,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.1";
+  const APP_VERSION = "2.6.2";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -355,6 +355,29 @@
   }
 
   async function init() {
+    const touchCapable =
+      navigator.maxTouchPoints > 0 ||
+      "ontouchstart" in window ||
+      window.matchMedia?.("(any-pointer: coarse)")?.matches;
+    document.documentElement.classList.toggle("touch-capable", Boolean(touchCapable));
+    if (touchCapable) {
+      const markTouch = (event) => {
+        if (event.pointerType === "touch" || event.pointerType === "pen") {
+          document.documentElement.classList.add("using-touch");
+        } else if (event.pointerType === "mouse") {
+          document.documentElement.classList.remove("using-touch");
+        }
+      };
+      document.addEventListener("pointerdown", markTouch, {
+        capture: true,
+        passive: true
+      });
+      document.addEventListener(
+        "touchstart",
+        () => document.documentElement.classList.add("using-touch"),
+        { capture: true, passive: true }
+      );
+    }
     if (!QUALITY[state.level]) state.level = "exhigh";
     els.qualitySelect.value = state.level;
     els.npQualitySelect.value = state.level;
