@@ -4593,70 +4593,14 @@ html[data-theme="light"] .lyric-word.active {
   border-radius: 11px;
 }
 
-.local-list {
-  margin-top: 16px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-}
 
-.local-playlists {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 12px;
-}
 
-.local-playlists button {
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: #8491a5;
-  font-size: 7.5px;
-}
 
-.local-playlists button.active {
-  border-color: rgba(255, 91, 98, 0.28);
-  background: rgba(255, 91, 98, 0.09);
-  color: #ffb7b2;
-}
 
-.local-playlists .local-playlist-create {
-  border-style: dashed;
-  color: #68758a;
-}
 
-.local-row {
-  display: grid;
-  grid-template-columns: 30px 38px minmax(0, 1.8fr) 64px 68px 190px;
-  gap: 9px;
-  align-items: center;
-  min-height: 55px;
-  padding: 7px 15px;
-  border-bottom: 1px solid var(--line);
-}
 
-.local-row:last-child {
-  border-bottom: 0;
-}
 
-.local-row:hover {
-  background: rgba(255, 255, 255, 0.025);
-}
 
-.local-format,
-.local-size {
-  color: #6d7b90;
-  font-family: var(--mono);
-  font-size: 7px;
-  text-align: right;
-}
-
-.local-size {
-  color: #647187;
-}
 
 .cloud-row {
   display: grid;
@@ -5120,12 +5064,6 @@ html[data-theme="light"] .account-menu-actions button:hover {
   color: #182231;
 }
 
-html[data-theme="light"] .search-history button,
-html[data-theme="light"] .local-playlists button {
-  border-color: rgba(22, 35, 54, 0.13);
-  color: #5f6c80;
-}
-
 html[data-theme="light"] .profile-links button {
   border-color: rgba(22, 35, 54, 0.14);
   background: #ffffff;
@@ -5156,18 +5094,6 @@ html[data-theme="light"] .own-playlist-copy strong,
 html[data-theme="light"] .queue-copy strong,
 html[data-theme="light"] .comment-copy p {
   color: #26364b;
-}
-
-html[data-theme="light"] .parse-track-copy small,
-html[data-theme="light"] .parse-track-album,
-html[data-theme="light"] .parse-track-index,
-html[data-theme="light"] .parse-track-duration,
-html[data-theme="light"] .local-format,
-html[data-theme="light"] .local-size,
-html[data-theme="light"] .queue-copy span,
-html[data-theme="light"] .comment-copy small,
-html[data-theme="light"] .own-playlist-copy small {
-  color: #69758a;
 }
 
 html[data-theme="light"] .cloud-action,
@@ -5293,19 +5219,7 @@ html[data-theme="light"] body.has-cover-color .np-shade {
     grid-column: 4;
   }
 
-  .local-row {
-    grid-template-columns: 22px 34px minmax(0, 1fr) 158px;
-    padding: 7px 10px;
-  }
 
-  .local-row > .local-format,
-  .local-row > .local-size {
-    display: none;
-  }
-
-  .local-row .cloud-actions {
-    grid-column: 4;
-  }
 
   .queue-page-row {
     grid-template-columns: 22px 34px minmax(0, 1fr) 64px;

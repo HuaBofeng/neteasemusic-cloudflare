@@ -116,12 +116,11 @@
 - 我的歌单、收藏歌单、关注歌手、最近播放、播放队列
 - 账号切换、退出登录
 
-### 评论 / MV / 本地音乐
+### 评论 / MV / 设置
 
 - 歌曲 / 歌单 / 专辑 / MV 评论，分页加载
 - 发表评论
 - MV 页面播放与 MV 弹窗
-- 本地音频导入、IndexedDB 持久化、离线播放、本地歌单、本地信息编辑
 - PWA 安装、Light / Dark / Auto 主题、封面主题色、Service Worker 离线壳
 - 设置中切换「API Enhanced / 网易云直连」，支持自定义 API 地址
 - 设置中检查更新、查看更新日志、启动时检查更新开关
@@ -139,7 +138,7 @@
 ### 移动端
 
 - 底部 Tabbar：推荐 / 发现 / 漫游 / 搜索 / 我的
-- 顶部「全部功能」抽屉：16 个页面入口全部可达
+- 顶部「全部功能」抽屉：15 个页面入口全部可达
 - 迷你播放器：上一首、播放/暂停、下一首、队列、更多
 - 歌曲行「更多」按钮：打开 15 项底部操作面板
 - 全屏播放、歌词、音质选择、云盘、歌单编辑、解析、API 控制台等全部保留操作按钮
@@ -219,13 +218,7 @@
    | Build command | `pnpm install --frozen-lockfile` |
    | Deploy command | `npx wrangler deploy` |
 
-   如果还想在日志中额外打印实际命令，可以使用可选脚本：
-
-   ```bash
-   bash scripts/cloudflare-build.sh
-   ```
-
-   或者直接在命令前加 `set -x`：
+   如果需要在日志中显示实际命令，可以在 Build command 前加 `set -x`：
 
    ```bash
    set -x
@@ -260,19 +253,6 @@ npx wrangler deploy
 https://shengyu-cloudflare.<your-subdomain>.workers.dev
 ```
 
-### 方式三：GitHub Actions
-
-仓库已包含 [`.github/workflows/main.yml`](.github/workflows/main.yml)。在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加：
-
-| Secret | 必填 | 说明 |
-| --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | 是 | Cloudflare API Token，需要 Workers Scripts:Edit 权限 |
-| `CLOUDFLARE_ACCOUNT_ID` | 是 | Cloudflare Account ID |
-
-> `NCM_COOKIE`、`ACCESS_PASSWORD`、`NETEASE_API_BASE` 不是 GitHub Actions 必填项。需要时在 Cloudflare Dashboard → Worker → **Variables and Secrets** 中设置。
-
-推送到 `main` / `master`，或手动运行 **Deploy to Cloudflare Workers** 即可。
-
 ### 部署后验证
 
 ```bash
@@ -284,7 +264,7 @@ curl https://你的地址/api/health
 - 首页数据是否加载
 - 登录弹窗是否打开
 - 音质解析页是否能查询
-- 设置页版本号是否为 `v2.4.0`
+- 设置页版本号是否为 `v2.6.0`
 
 ---
 
@@ -294,8 +274,6 @@ curl https://你的地址/api/health
 
 | 配置 | 设置位置 | 必填 | 用途 |
 | --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | GitHub Actions Secrets | 是 | Actions 部署 Worker |
-| `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions Secrets | 是 | 指定 Cloudflare 账号 |
 | `NETEASE_API_BASE` | Cloudflare Worker Variables | 否 | 启用 API Enhanced；不填走网易云直连 |
 | `NCM_COOKIE` | Cloudflare Worker Secrets | 否 | 私有部署预置账号，公开站建议留空 |
 | `ACCESS_PASSWORD` | Cloudflare Worker Secrets | 否 | 给整站加 HTTP Basic 访问密码 |
@@ -415,9 +393,6 @@ node tools/screenshots.mjs      # 重新生成 docs 截图
 
 ```text
 shengyu-cloudflare/
-├── .github/
-│   └── workflows/
-│       └── main.yml           # GitHub Actions 自动部署
 ├── src/
 │   ├── worker.js              # 路由、Session、登录、歌单/云盘/解析/下载/API 控制台
 │   └── ncm.js                 # 网易云直连、Cookie、归一化、MD5、音频标签解析
@@ -436,7 +411,6 @@ shengyu-cloudflare/
 │       ├── app.bundle.min.css # 浏览器实际加载的 CSS
 │       └── favicon.svg / icon-192.png / icon-512.png
 ├── docs/                      # 截图、接口目录
-├── scripts/                   # Cloudflare 构建辅助脚本
 ├── tools/                     # 后端与 UI 自动化测试脚本
 ├── wrangler.jsonc
 ├── package.json

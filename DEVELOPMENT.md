@@ -8,7 +8,7 @@
 - **静态资源**：Workers Static Assets（`public/`）
 - **后端**：原生 `fetch` + 网易云官方 `/api/*` 接口
 - **前端**：原生 JavaScript（IIFE SPA）+ CSS，无框架、无构建步骤
-- **存储**：Worker Session Cookie、`localStorage`、`IndexedDB`（本地音乐）
+- **存储**：Worker Session Cookie、`localStorage`
 - **测试**：Node.js 直接调用 Worker + Puppeteer
 
 ## 2. 目录与模块
@@ -140,7 +140,6 @@ Worker 不再读取音频流、不转发音频数据，也不设置 `Content-Dis
 | `#/mv/:id` | MV |
 | `#/liked` | 喜欢的音乐 |
 | `#/recent` | 最近播放 |
-| `#/local` | 本地音乐 |
 | `#/favorites` | 我的收藏 |
 | `#/cloud` | 音乐云盘 |
 | `#/queue` | 播放队列 |
@@ -342,7 +341,6 @@ node tools/screenshots.mjs
 - 歌词海报分享
 - 一起听
 - 均衡器 / 音效
-- 本地音乐标签写回
 - Last.fm / ListenBrainz Scrobble
 - 多账号切换
 - 歌单导入导出

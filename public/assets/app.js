@@ -116,6 +116,7 @@
     favoritesArtists: [],
     playlistEditId: "",
     profileData: null,
+    profileIsMine: true,
     cloudSongs: [],
     cloudLoading: false,
     cloudQuery: "",
@@ -162,13 +163,7 @@
     deferredInstallPrompt: null,
     spectrumFrame: 0,
     fadeTimer: 0,
-    localTracks: [],
-    localEditId: "",
-    localObjectUrl: "",
     desktopLyricsWindow: null,
-    localPlaylists: getLocalPlaylists(),
-    localPlaylistFilter: "all",
-    localVisibleTracks: []
   };
 
   const els = {
@@ -286,12 +281,6 @@
     commentsBtn: $("commentsBtn"),
     desktopLyricsBtn: $("desktopLyricsBtn"),
     spectrumCanvas: $("spectrumCanvas"),
-    localEditModal: $("localEditModal"),
-    localEditForm: $("localEditForm"),
-    localNameInput: $("localNameInput"),
-    localArtistInput: $("localArtistInput"),
-    localAlbumInput: $("localAlbumInput"),
-    localCoverInput: $("localCoverInput"),
     addToPlaylistModal: $("addToPlaylistModal"),
     addToPlaylistList: $("addToPlaylistList"),
     loginModal: $("loginModal"),
@@ -325,7 +314,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.4.0";
+  const APP_VERSION = "2.6.0";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -533,7 +522,6 @@
     els.commentForm.addEventListener("submit", onSubmitComment);
     els.playlistForm.addEventListener("submit", onSubmitPlaylist);
     $("profileEditForm")?.addEventListener("submit", onSubmitProfileEdit);
-    els.localEditForm.addEventListener("submit", onSubmitLocalEdit);
     els.addToPlaylistList.addEventListener("click", onAddToPlaylistClick);
     els.desktopLyricsBtn.addEventListener("click", openDesktopLyrics);
     els.loginTabs.addEventListener("click", (event) => {
@@ -916,8 +904,7 @@
         search: "搜索 · 声屿",
         liked: "喜欢的音乐 · 声屿",
         recent: "最近播放 · 声屿",
-        local: "本地音乐 · 声屿",
-        album: "专辑 · 声屿",
+            album: "专辑 · 声屿",
         favorites: "我的收藏 · 声屿",
         cloud: "音乐云盘 · 声屿",
         queue: "播放队列 · 声屿",
@@ -1078,10 +1065,6 @@
       } else if (routeInfo.name === "recent") {
         state.pageSongs = getRecent();
         renderRecentPage();
-      } else if (routeInfo.name === "local") {
-        state.localTracks = await getLocalTracks();
-        state.pageSongs = state.localTracks;
-        renderLocalPage();
       } else if (routeInfo.name === "favorites") {
         const [playlistData, artistData] = await Promise.all([
           api("/api/user/playlists"),
@@ -1104,16 +1087,18 @@
         ]);
         if (seq !== state.routeSeq) return;
         state.profileData = data;
-        if (["overview", "playlists", "favorites", "account"].includes(routeInfo.tab)) {
-          state.profileTab = routeInfo.tab;
-        }
+        state.profileIsMine = true;
+        state.profileTab = ["overview", "playlists", "favorites", "account"].includes(routeInfo.tab)
+          ? routeInfo.tab
+          : "overview";
         state.pageSongs = [];
         renderProfilePage(data, playlistData.items || [], { mine: true });
       } else if (routeInfo.name === "user") {
         const data = await api(`/api/user?id=${encodeURIComponent(routeInfo.id)}`);
         if (seq !== state.routeSeq) return;
         state.profileData = data;
-        state.profileTab = "overview";
+        state.profileIsMine = false;
+        state.profileTab = routeInfo.tab === "playlists" ? "playlists" : "overview";
         state.pageSongs = [];
         renderProfilePage(data, data.playlists || [], { mine: false });
       } else if (routeInfo.name === "settings") {
@@ -1502,6 +1487,8 @@
     button.innerHTML = "<span><strong>正在转存…</strong><small>请稍候，大文件需要一点时间</small></span>";
     try {
       await postJson("/api/cloud/import", { id: song.id, level });
+      state.cloudSongs = [];
+      localStorage.removeItem("sy-cloud-cache");
       showToast("已转存到音乐云盘");
       closeAppModal("qualitySheet");
     } catch (error) {
@@ -1659,9 +1646,18 @@
     const profileTab = event.target.closest("[data-profile-tab]");
     if (profileTab) {
       state.profileTab = profileTab.dataset.profileTab;
-      history.replaceState(null, "", `#/profile?tab=${state.profileTab}`);
+      const mine = state.profileIsMine;
+      const profileId = state.profileData?.profile?.userId;
+      const hash = mine
+        ? `#/profile?tab=${state.profileTab}`
+        : `#/user/${encodeURIComponent(profileId || "")}?tab=${state.profileTab}`;
+      history.replaceState(null, "", hash);
       if (state.profileData) {
-        renderProfilePage(state.profileData, state.favoritesPlaylists);
+        renderProfilePage(
+          state.profileData,
+          mine ? state.favoritesPlaylists : state.profileData.playlists || [],
+          { mine }
+        );
       }
       return;
     }
@@ -1724,66 +1720,6 @@
     const pickCloud = event.target.closest("#cloudPickBtn");
     if (pickCloud) {
       document.getElementById("cloudFile")?.click();
-      return;
-    }
-
-    const pickLocal = event.target.closest("#localPickBtn");
-    if (pickLocal) {
-      document.getElementById("localFile")?.click();
-      return;
-    }
-
-    const localFilter = event.target.closest("[data-local-filter]");
-    if (localFilter) {
-      state.localPlaylistFilter = localFilter.dataset.localFilter;
-      renderLocalPage();
-      return;
-    }
-
-    const createLocalPlaylistBtn = event.target.closest("[data-create-local-playlist]");
-    if (createLocalPlaylistBtn) {
-      createLocalPlaylist();
-      return;
-    }
-
-    const localAdd = event.target.closest("[data-local-add]");
-    if (localAdd) {
-      const names = state.localPlaylists
-        .map((playlist, index) => `${index + 1}. ${playlist.name}`)
-        .join("\n");
-      if (!state.localPlaylists.length) {
-        showToast("请先新建本地歌单");
-        return;
-      }
-      const answer = window.prompt(`加入哪个歌单？\n${names}`);
-      const index = Number(answer) - 1;
-      if (state.localPlaylists[index]) {
-        addTrackToLocalPlaylist(localAdd.dataset.localAdd, state.localPlaylists[index].id);
-        renderLocalPage();
-      }
-      return;
-    }
-
-    const localPlay = event.target.closest("[data-local-play]");
-    if (localPlay) {
-      const index = Number(localPlay.dataset.localPlay);
-      const song = state.localVisibleTracks[index];
-      if (song) {
-        state.pageSongs = state.localVisibleTracks.slice();
-        playQueue(state.localVisibleTracks, index);
-      }
-      return;
-    }
-
-    const localEdit = event.target.closest("[data-local-edit]");
-    if (localEdit) {
-      openLocalEdit(localEdit.dataset.localEdit);
-      return;
-    }
-
-    const localDelete = event.target.closest("[data-local-delete]");
-    if (localDelete) {
-      deleteLocalTrack(localDelete.dataset.localDelete);
       return;
     }
 
@@ -1897,7 +1833,7 @@
       localStorage.removeItem("yx-recent");
       localStorage.removeItem("sy-search-history");
       state.searchHistory = [];
-      showToast("本地记录已清理");
+      showToast("搜索 / 播放记录已清理");
       return;
     }
 
@@ -2768,64 +2704,9 @@
       </div>`;
   }
 
-  function renderLocalPage() {
-    const allTracks = state.localTracks || [];
-    const selectedPlaylist = state.localPlaylists.find(
-      (item) => item.id === state.localPlaylistFilter
-    );
-    const tracks = selectedPlaylist
-      ? allTracks.filter((track) => selectedPlaylist.trackIds.includes(track.id))
-      : allTracks;
-    state.localVisibleTracks = tracks;
-    els.page.innerHTML = `
-      <div class="page-inner">
-        <div class="page-head">
-          <div><p class="eyebrow">LOCAL LIBRARY</p><h1>本地音乐</h1><p class="sub">本地文件、离线播放与信息编辑，不上传服务器</p></div>
-          <button class="primary-button" id="localPickBtn" type="button">${icon("folder")}添加本地音乐</button>
-        </div>
-        <input id="localFile" type="file" accept="audio/*,.flac,.mp3,.m4a,.wav,.ogg" multiple hidden />
-        <p class="parse-hint">文件保存在浏览器 IndexedDB 中，不会上传。支持批量添加音频；歌曲名、歌手、专辑和封面可在本地编辑。</p>
-        <div class="local-playlists">
-          <button class="${!selectedPlaylist ? "active" : ""}" data-local-filter="all" type="button">全部 ${allTracks.length}</button>
-          ${state.localPlaylists
-            .map(
-              (playlist) =>
-                `<button class="${playlist.id === state.localPlaylistFilter ? "active" : ""}" data-local-filter="${esc(playlist.id)}" type="button">${esc(playlist.name)} ${playlist.trackIds.length}</button>`
-            )
-            .join("")}
-          <button class="local-playlist-create" data-create-local-playlist type="button">+ 新建歌单</button>
-        </div>
-        ${
-          tracks.length
-            ? `<div class="local-list">${tracks
-                .map(
-                  (track, index) => `
-                  <div class="local-row">
-                    <span class="parse-track-index">${index + 1}</span>
-                    <span class="parse-track-cover">${track.cover ? `<img src="${esc(imgUrl(track.cover, 80))}" alt="" loading="lazy" />` : icon("music")}</span>
-                    <span class="parse-track-copy"><strong>${esc(track.name)}</strong><small>${esc(track.artist || "未知歌手")} · ${esc(track.album || "本地音乐")}</small></span>
-                    <span class="local-format">${esc(track.format || "AUDIO")}</span>
-                    <span class="local-size">${formatBytes(track.size)}</span>
-                    <span class="cloud-actions">
-                      <button class="cloud-action" data-local-play="${index}" type="button">播放</button>
-                      <button class="cloud-action" data-local-add="${esc(track.id)}" type="button">加入</button>
-                      <button class="cloud-action" data-local-edit="${esc(track.id)}" type="button">编辑</button>
-                      <button class="cloud-action danger" data-local-delete="${esc(track.id)}" type="button">删除</button>
-                    </span>
-                  </div>`
-                )
-                .join("")}</div>`
-            : renderInlineEmpty(
-                selectedPlaylist ? "这个本地歌单还是空的" : "还没有本地音乐",
-                "点击右上角添加音频文件，开始离线播放。"
-              )
-        }
-      </div>`;
-  }
-
-
   function renderProfilePage(data, playlists, options = {}) {
-    const mine = options.mine !== false;
+    const mine = options.mine === true;
+    state.profileIsMine = mine;
     state.favoritesPlaylists = playlists || [];
     state.profileData = data;
     const profile = data.profile || {};
@@ -2837,40 +2718,40 @@
     const tabContent =
       tab === "playlists"
         ? `<div class="section-head"><div><h2>${mine ? "我的歌单" : "TA 的歌单"}</h2><p>创建和收藏的歌单</p></div>${mine ? `<button class="section-more" data-create-playlist type="button">+ 新建歌单</button>` : ""}</div>${renderOwnPlaylistList(playlists, mine)}`
-        : tab === "favorites"
-          ? `<div class="center-grid">
-              <button class="center-card" data-nav="favorites" type="button"><span>${icon("star")}</span><strong>我的收藏</strong><small>${formatCount(sub.subPlaylistCount || 0)} 个歌单 · ${formatCount(sub.artistCount || 0)} 位歌手</small></button>
-              <button class="center-card" data-nav="liked" type="button"><span>${icon("heart")}</span><strong>喜欢的音乐</strong><small>收藏的单曲</small></button>
-              <button class="center-card" data-nav="recent" type="button"><span>${icon("clock")}</span><strong>最近播放</strong><small>本机播放记录</small></button>
-            </div>`
-          : tab === "account"
-            ? `<div class="settings-grid">
-                <section class="setting-card">
-                  <h3>账号</h3>
-                  <p>当前登录：${esc(profile.nickname || "网易云用户")}</p>
-                  <div class="setting-row"><span>用户 ID</span><code>${esc(profile.userId || "")}</code></div>
-                  <div class="setting-row"><span>Cookie 保存</span><span>${state.rememberLogin ? "30 天" : "本次会话"}</span></div>
-                  <div class="setting-row"><span>切换账号</span><button class="ghost-button" data-switch-account type="button">切换</button></div>
-                  <div class="setting-row"><span>退出登录</span><button class="ghost-button" data-settings-logout type="button">退出</button></div>
-                </section>
-                <section class="setting-card">
-                  <h3>更多</h3>
-                  <p>管理播放、外观与安装。</p>
-                  <div class="setting-row"><span>设置</span><button class="ghost-button" data-nav="settings" type="button">打开设置</button></div>
-                  <div class="setting-row"><span>播放队列</span><button class="ghost-button" data-nav="queue" type="button">查看队列</button></div>
-                  <div class="setting-row"><span>本地音乐</span><button class="ghost-button" data-nav="local" type="button">打开本地音乐</button></div>
-                </section>
-              </div>`
-            : `<div class="center-grid">
+        : !mine
+          ? `<div class="section-head"><div><h2>TA 的歌单</h2><p>公开歌单</p></div></div>${renderOwnPlaylistList(playlists, false)}`
+          : tab === "favorites"
+            ? `<div class="center-grid">
                 <button class="center-card" data-nav="favorites" type="button"><span>${icon("star")}</span><strong>我的收藏</strong><small>${formatCount(sub.subPlaylistCount || 0)} 个歌单 · ${formatCount(sub.artistCount || 0)} 位歌手</small></button>
                 <button class="center-card" data-nav="liked" type="button"><span>${icon("heart")}</span><strong>喜欢的音乐</strong><small>收藏的单曲</small></button>
-                <button class="center-card" data-nav="cloud" type="button"><span>${icon("cloud")}</span><strong>音乐云盘</strong><small>上传与转存</small></button>
-                <button class="center-card" data-nav="local" type="button"><span>${icon("folder")}</span><strong>本地音乐</strong><small>离线播放</small></button>
-                <button class="center-card" data-nav="queue" type="button"><span>${icon("list")}</span><strong>播放队列</strong><small>${state.queue.length} 首待播放</small></button>
-                <button class="center-card" data-nav="settings" type="button"><span>${icon("settings")}</span><strong>设置</strong><small>主题、音质、PWA</small></button>
-              </div>
-              <div class="section-head"><div><h2>最近播放</h2><p>继续上次的音乐</p></div><button class="section-more" data-nav="recent" type="button">全部记录</button></div>
-              ${renderRecentPreview()}`;
+                <button class="center-card" data-nav="recent" type="button"><span>${icon("clock")}</span><strong>最近播放</strong><small>本机播放记录</small></button>
+              </div>`
+            : tab === "account"
+              ? `<div class="settings-grid">
+                  <section class="setting-card">
+                    <h3>账号</h3>
+                    <p>当前登录：${esc(profile.nickname || "网易云用户")}</p>
+                    <div class="setting-row"><span>用户 ID</span><code>${esc(profile.userId || "")}</code></div>
+                    <div class="setting-row"><span>Cookie 保存</span><span>${state.rememberLogin ? "30 天" : "本次会话"}</span></div>
+                    <div class="setting-row"><span>切换账号</span><button class="ghost-button" data-switch-account type="button">切换</button></div>
+                    <div class="setting-row"><span>退出登录</span><button class="ghost-button" data-settings-logout type="button">退出</button></div>
+                  </section>
+                  <section class="setting-card">
+                    <h3>更多</h3>
+                    <p>管理播放、外观与安装。</p>
+                    <div class="setting-row"><span>设置</span><button class="ghost-button" data-nav="settings" type="button">打开设置</button></div>
+                    <div class="setting-row"><span>播放队列</span><button class="ghost-button" data-nav="queue" type="button">查看队列</button></div>
+                  </section>
+                </div>`
+              : `<div class="center-grid">
+                  <button class="center-card" data-nav="favorites" type="button"><span>${icon("star")}</span><strong>我的收藏</strong><small>${formatCount(sub.subPlaylistCount || 0)} 个歌单 · ${formatCount(sub.artistCount || 0)} 位歌手</small></button>
+                  <button class="center-card" data-nav="liked" type="button"><span>${icon("heart")}</span><strong>喜欢的音乐</strong><small>收藏的单曲</small></button>
+                  <button class="center-card" data-nav="cloud" type="button"><span>${icon("cloud")}</span><strong>音乐云盘</strong><small>上传与转存</small></button>
+                  <button class="center-card" data-nav="queue" type="button"><span>${icon("list")}</span><strong>播放队列</strong><small>${state.queue.length} 首待播放</small></button>
+                  <button class="center-card" data-nav="settings" type="button"><span>${icon("settings")}</span><strong>设置</strong><small>主题、音质、PWA</small></button>
+                </div>
+                <div class="section-head"><div><h2>最近播放</h2><p>继续上次的音乐</p></div><button class="section-more" data-nav="recent" type="button">全部记录</button></div>
+                ${renderRecentPreview()}`;
 
     els.page.innerHTML = `
       <div class="page-inner">
@@ -2892,11 +2773,12 @@
               <span><strong>${formatCount(playlists.length)}</strong>歌单</span>
             </div>
             <div class="profile-links">
-              ${mine ? `<button data-profile-edit type="button">${icon("settings")}编辑资料</button>` : ""}
-              <button data-nav="favorites" type="button">${icon("star")}我的收藏</button>
-              <button data-nav="local" type="button">${icon("folder")}本地音乐</button>
-              <button data-nav="cloud" type="button">${icon("cloud")}音乐云盘</button>
-              <button data-nav="settings" type="button">${icon("settings")}设置</button>
+              ${mine
+                ? `<button data-profile-edit type="button">${icon("settings")}编辑资料</button>
+                   <button data-nav="favorites" type="button">${icon("star")}我的收藏</button>
+                   <button data-nav="cloud" type="button">${icon("cloud")}音乐云盘</button>
+                   <button data-nav="settings" type="button">${icon("settings")}设置</button>`
+                : `<button data-nav="profile" type="button">${icon("user")}我的主页</button>`}
             </div>
           </div>
         </div>
@@ -3543,7 +3425,7 @@
           <section class="setting-card">
             <h3>账号与数据</h3>
             <p>${state.user ? `已登录：${esc(state.user.nickname || "")}` : "当前未登录"}</p>
-            <div class="setting-row"><span>最近搜索 / 播放记录</span><button class="ghost-button" data-clear-local type="button">清理本地记录</button></div>
+            <div class="setting-row"><span>最近搜索 / 播放记录</span><button class="ghost-button" data-clear-local type="button">清理记录</button></div>
             <div class="setting-row"><span>登录状态</span>${state.user ? `<button class="ghost-button" data-settings-logout type="button">退出登录</button>` : `<button class="ghost-button" data-open-login type="button">去登录</button>`}</div>
           </section>
         </div>
@@ -3956,10 +3838,6 @@
   function oneClickParseCurrent() {
     if (!state.current?.id) {
       showToast("先播放一首歌再一键解析");
-      return;
-    }
-    if (state.current.local) {
-      showToast("本地音乐无需解析");
       return;
     }
     openSongParse(state.current.id);
@@ -4425,7 +4303,6 @@
       comments: els.commentsModal,
       mv: els.mvModal,
       playlist: els.playlistModal,
-      localEdit: els.localEditModal,
       addToPlaylist: els.addToPlaylistModal,
       qualitySheet: $("qualitySheetModal"),
       profileEdit: $("profileEditModal"),
@@ -4452,8 +4329,6 @@
       }
     } else if (name === "playlist") {
       els.playlistModal.hidden = true;
-    } else if (name === "localEdit") {
-      els.localEditModal.hidden = true;
     } else if (name === "addToPlaylist") {
       els.addToPlaylistModal.hidden = true;
     } else if (name === "qualitySheet") {
@@ -4800,10 +4675,6 @@
       const file = event.target.files?.[0];
       if (file) await uploadCloudFile(file);
       event.target.value = "";
-    } else if (event.target.id === "localFile") {
-      const files = Array.from(event.target.files || []);
-      if (files.length) await addLocalFiles(files);
-      event.target.value = "";
     } else if (event.target.id === "settingsAccent") {
       state.accent = event.target.value;
       writePref("sy-accent", state.accent);
@@ -4848,6 +4719,8 @@
     button.textContent = "转存中…";
     try {
       await postJson("/api/cloud/import", { id, level });
+      state.cloudSongs = [];
+      localStorage.removeItem("sy-cloud-cache");
       showToast("已转存到音乐云盘");
       button.textContent = "已转存";
     } catch (error) {
@@ -4869,81 +4742,6 @@
     } catch (error) {
       showToast(error?.message || "删除失败");
       button.disabled = false;
-    }
-  }
-
-  async function addLocalFiles(files) {
-    const tracks = [];
-    for (const file of files) {
-      const base = file.name.replace(/\.[^.]+$/, "");
-      const parts = base.split(" - ");
-      const artist = parts.length > 1 ? parts[0].trim() : "未知歌手";
-      const name = parts.length > 1 ? parts.slice(1).join(" - ").trim() : base;
-      const format = (file.name.split(".").pop() || "audio").toUpperCase();
-      const track = {
-        id: crypto.randomUUID(),
-        name,
-        artist,
-        artistText: artist,
-        album: "本地音乐",
-        cover: "",
-        format,
-        size: file.size,
-        addedAt: Date.now(),
-        local: true,
-        blob: file
-      };
-      await putLocalTrack(track);
-      tracks.push(track);
-    }
-    state.localTracks = await getLocalTracks();
-    state.pageSongs = state.localTracks;
-    renderLocalPage();
-    showToast(`已添加 ${tracks.length} 首本地音乐`);
-  }
-
-  function openLocalEdit(id) {
-    const track = state.localTracks.find((item) => item.id === id);
-    if (!track) return;
-    state.localEditId = id;
-    els.localNameInput.value = track.name || "";
-    els.localArtistInput.value = track.artist || "";
-    els.localAlbumInput.value = track.album || "";
-    els.localCoverInput.value = track.cover || "";
-    openAppModal("localEdit");
-  }
-
-  async function onSubmitLocalEdit(event) {
-    event.preventDefault();
-    const track = state.localTracks.find((item) => item.id === state.localEditId);
-    if (!track) return;
-    const updated = {
-      ...track,
-      name: els.localNameInput.value.trim() || track.name,
-      artist: els.localArtistInput.value.trim() || "未知歌手",
-      artistText: els.localArtistInput.value.trim() || track.artist || "未知歌手",
-      album: els.localAlbumInput.value.trim() || "本地音乐",
-      cover: els.localCoverInput.value.trim()
-    };
-    await putLocalTrack(updated);
-    state.localTracks = state.localTracks.map((item) =>
-      item.id === updated.id ? updated : item
-    );
-    closeAppModal("localEdit");
-    renderLocalPage();
-    showToast("本地音乐信息已更新");
-  }
-
-  async function deleteLocalTrack(id) {
-    if (!window.confirm("确定删除这首本地音乐吗？")) return;
-    try {
-      await removeLocalTrack(id);
-      state.localTracks = state.localTracks.filter((item) => item.id !== id);
-      state.pageSongs = state.localTracks;
-      renderLocalPage();
-      showToast("已删除本地音乐");
-    } catch {
-      showToast("删除失败");
     }
   }
 
@@ -5541,52 +5339,12 @@
     loadTrack(songs[index]);
   }
 
-  async function loadLocalTrack(song, { autoplay = true, seek = 0 } = {}) {
-    state.current = { ...song };
-    state.audioInfo = {
-      url: "",
-      br: 0,
-      type: String(song.format || "audio").toLowerCase(),
-      actualLevel: "local",
-      actualLabel: "本地文件",
-      trialSeconds: 0,
-      fallback: false
-    };
-    state.pendingSeek = seek;
-    renderPlayer();
-    renderNowPlaying(false);
-    if (song.cover) applyCoverColor(song.cover);
-    else applyFallbackCoverColor(song.id);
-    if (state.localObjectUrl) URL.revokeObjectURL(state.localObjectUrl);
-    state.localObjectUrl = URL.createObjectURL(song.blob);
-    if (!audio.paused) audio.pause();
-    audio.volume = state.fadeEnabled ? 0 : state.volume;
-    audio.src = state.localObjectUrl;
-    audio.load();
-    state.lyricSongId = "";
-    renderLyrics([]);
-    updateMediaSession(song);
-    syncRows();
-    updateQueueUI();
-    if (autoplay) {
-      try {
-        await audio.play();
-      } catch {
-        showToast("浏览器阻止了自动播放，请点击播放按钮");
-      }
-    }
-  }
-
   async function loadTrack(song, options = {}) {
     if (!song) return;
     const seq = ++state.loadSeq;
     const autoplay = options.autoplay !== false;
     const seek = Number(options.seek || 0);
     const wasPlaying = !audio.paused;
-
-    if (song.local && song.blob) {
-      return loadLocalTrack(song, { autoplay, seek });
-    }
 
     state.current = { ...song };
     state.audioInfo = null;
@@ -5666,13 +5424,9 @@
       '[data-player-action="external"]'
     );
     if (externalLink) {
-      externalLink.href = song.local
-        ? "#/local"
-        : `https://music.163.com/#/song?id=${encodeURIComponent(song.id)}`;
+      externalLink.href = `https://music.163.com/#/song?id=${encodeURIComponent(song.id)}`;
     }
-    els.songLink.href = song.local
-      ? "#/local"
-      : `https://music.163.com/#/song?id=${encodeURIComponent(song.id)}`;
+    els.songLink.href = `https://music.163.com/#/song?id=${encodeURIComponent(song.id)}`;
     els.playerLike.classList.toggle("liked", state.likedIds.has(song.id));
 
     const cover = imgUrl(song.cover, 96);
@@ -5722,9 +5476,7 @@
     }
 
     const info = state.audioInfo;
-    if (info?.actualLevel === "local") {
-      els.npQuality.textContent = "本地文件";
-    } else if (info) {
+    if (info) {
       const label = info.actualLabel || QUALITY[info.actualLevel]?.label || "—";
       els.npQuality.textContent = info.trialSeconds
         ? `${label} · 试听 ${info.trialSeconds}s`
@@ -6453,93 +6205,6 @@
     writeJsonPref("sy-search-history", state.searchHistory);
   }
 
-  function openLocalDb() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open("shengyu-local", 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains("tracks")) {
-          db.createObjectStore("tracks", { keyPath: "id" });
-        }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  }
-
-  async function getLocalTracks() {
-    try {
-      const db = await openLocalDb();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction("tracks", "readonly");
-        const request = tx.objectStore("tracks").getAll();
-        request.onsuccess = () =>
-          resolve(
-            (request.result || []).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0))
-          );
-        request.onerror = () => reject(request.error);
-      });
-    } catch {
-      return [];
-    }
-  }
-
-  async function putLocalTrack(track) {
-    const db = await openLocalDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction("tracks", "readwrite");
-      tx.objectStore("tracks").put(track);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  async function removeLocalTrack(id) {
-    const db = await openLocalDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction("tracks", "readwrite");
-      tx.objectStore("tracks").delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  function getLocalPlaylists() {
-    try {
-      const value = JSON.parse(readPref("sy-local-playlists", "[]"));
-      return Array.isArray(value)
-        ? value.filter((item) => item && item.id && item.name)
-        : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function saveLocalPlaylists() {
-    writeJsonPref("sy-local-playlists", state.localPlaylists);
-  }
-
-  function createLocalPlaylist() {
-    const name = window.prompt("本地歌单名称");
-    if (!name || !name.trim()) return;
-    state.localPlaylists.push({
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      trackIds: []
-    });
-    saveLocalPlaylists();
-    renderLocalPage();
-    showToast("本地歌单已创建");
-  }
-
-  function addTrackToLocalPlaylist(trackId, playlistId) {
-    const playlist = state.localPlaylists.find((item) => item.id === playlistId);
-    if (!playlist) return;
-    if (!playlist.trackIds.includes(trackId)) playlist.trackIds.push(trackId);
-    saveLocalPlaylists();
-    showToast("已加入本地歌单");
-  }
-
   /* ---------------- auth ---------------- */
 
   async function initAuth() {
@@ -7264,7 +6929,20 @@
     state.playbackRestored = true;
     const saved = readJsonPref(PLAYBACK_KEY);
     if (!saved?.current?.id) return;
-    state.queue = Array.isArray(saved.queue) && saved.queue.length ? saved.queue : [saved.current];
+    // v2.5.0 起移除本地音乐，清理旧版本遗留的本地歌曲播放状态。
+    if (saved.current.local || saved.current.blob) {
+      try {
+        localStorage.removeItem(PLAYBACK_KEY);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    state.queue = (Array.isArray(saved.queue) && saved.queue.length
+      ? saved.queue
+      : [saved.current]
+    ).filter((item) => item && item.id && !item.local && !item.blob);
+    if (!state.queue.length) return;
     state.queueIndex = Number.isInteger(saved.queueIndex)
       ? Math.max(0, Math.min(saved.queueIndex, state.queue.length - 1))
       : 0;
@@ -7286,11 +6964,6 @@
     renderNowPlaying(false);
     updateQueueUI();
     syncRows();
-    if (saved.current.local && saved.current.blob) {
-      state.pendingSeek = Number(saved.time) || 0;
-      showToast("已恢复上次的播放队列");
-      return;
-    }
     const seek = Number(saved.time) || 0;
     await loadTrack(saved.current, { autoplay: false, seek });
     state.pendingSeek = seek;

@@ -64,13 +64,7 @@ node_modules/
 
 > **不要使用 `npm install`**。仓库使用 pnpm-lock.yaml，Cloudflare 也会自动用 pnpm 安装依赖；再执行 npm install 会出现 `Cannot read properties of null (reading 'edgesOut')`。
 
-如果还想在日志中额外打印实际命令，可以使用可选脚本：
-
-```bash
-bash scripts/cloudflare-build.sh
-```
-
-或者直接在命令前加 `set -x`：
+如果需要在日志中显示实际命令，可以在 Build command 前加 `set -x`：
 
 ```bash
 set -x
@@ -204,47 +198,7 @@ pnpm dev
 
 ---
 
-## 三、GitHub Actions 自动部署
-
-仓库自带 `.github/workflows/main.yml`。
-
-### 1. 创建 Cloudflare API Token
-
-Dashboard → **My Profile** → **API Tokens** → **Create Token** → 自定义 Token：
-
-权限至少包含：
-
-- Account → Workers Scripts → Edit
-- Account → Workers KV Storage → Edit（如果后续使用 KV）
-- Zone → Workers Routes → Edit（如果绑定自定义域名）
-- Account → Account Settings → Read
-
-### 2. 添加 GitHub Secrets
-
-GitHub 仓库 → **Settings** → **Secrets and variables** → **Actions**：
-
-| Secret | 说明 |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | 上一步创建的 Token，必填 |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID，必填 |
-
-> `NCM_COOKIE`、`ACCESS_PASSWORD`、`NETEASE_API_BASE` 不属于 Action 必填项。需要时在 Cloudflare Dashboard → Worker → Variables and Secrets 中配置。
-
-### 3. 触发
-
-- 推送到 `main` / `master`；
-- 或 Actions → **Deploy to Cloudflare Workers** → **Run workflow**。
-
-Workflow 使用 `cloudflare/wrangler-action@v3`，自动执行：
-
-```text
-pnpm install --frozen-lockfile
-wrangler deploy
-```
-
----
-
-## 四、部署后验证
+## 三、部署后验证
 
 ### 1. 健康检查
 
@@ -290,7 +244,7 @@ curl https://你的地址/api/search?q=晴天&type=1&limit=3
 
 ---
 
-## 五、更新与回滚
+## 四、更新与回滚
 
 ### 更新
 
@@ -312,7 +266,7 @@ Dashboard → Worker → Settings → Variables and Secrets → 编辑 / 删除�
 
 ---
 
-## 六、常见问题
+## 五、常见问题
 
 ### 0. 构建报错 `Cannot read properties of null (reading 'edgesOut')`
 
@@ -379,7 +333,7 @@ Service Worker / 浏览器缓存。项目已使用 network-first 策略，刷新
 
 ---
 
-## 七、安全清单
+## 六、安全清单
 
 - [ ] 设置了 `ACCESS_PASSWORD`
 - [ ] `NCM_COOKIE` 只放在 Cloudflare Secret，不写进代码

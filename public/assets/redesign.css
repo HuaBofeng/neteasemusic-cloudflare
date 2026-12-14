@@ -3255,17 +3255,6 @@ body.mobile-drawer-open {
   line-height: 1.55;
 }
 
-
-/* Performance: defer off-screen rendering and let the browser skip large lists. */
-.song-row,
-.parse-track-block,
-.cloud-row,
-.local-row,
-.queue-page-row {
-  content-visibility: auto;
-  contain-intrinsic-size: 64px;
-}
-
 .playlist-card {
   content-visibility: auto;
   contain-intrinsic-size: 230px;

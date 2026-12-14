@@ -1,6 +1,6 @@
 {
   "name": "shengyu-cloudflare",
-  "version": "2.4.0",
+  "version": "2.6.0",
   "private": true,
   "type": "module",
   "description": "声屿 - 自包含的网易云音乐网页客户端，部署在 Cloudflare Workers，支持歌单管理、云盘、音质解析与批量下载。",
@@ -13,13 +13,16 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "wrangler deploy --dry-run --outdir .wrangler-dist"
+    "check": "wrangler deploy --dry-run --outdir .wrangler-dist",
+    "build": "pnpm check"
   },
   "devDependencies": {
     "puppeteer-core": "^26.0.0",
     "wrangler": "^4.170.0"
   },
   "engines": {
-    "node": ">=20"
-  }
+    "node": ">=20",
+    "pnpm": ">=9"
+  },
+  "packageManager": "pnpm@9.10.0"
 }

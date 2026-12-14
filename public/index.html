@@ -267,9 +267,6 @@
             <button class="nav-item" data-route="recent" type="button">
               <svg><use href="#i-clock" /></svg><span>最近播放</span>
             </button>
-            <button class="nav-item" data-route="local" type="button">
-              <svg><use href="#i-folder" /></svg><span>本地音乐</span>
-            </button>
             <button class="nav-item" data-route="favorites" type="button">
               <svg><use href="#i-star" /></svg><span>我的收藏</span>
             </button>
@@ -645,23 +642,6 @@
       </section>
     </div>
 
-    <div class="app-modal" id="localEditModal" hidden>
-      <div class="app-modal-backdrop" data-close-modal="localEdit"></div>
-      <section class="playlist-dialog" role="dialog" aria-modal="true" aria-labelledby="localEditTitle">
-        <header class="app-modal-head">
-          <div><p class="eyebrow">LOCAL MUSIC</p><h2 id="localEditTitle">编辑本地音乐信息</h2></div>
-          <button class="icon-button" data-close-modal="localEdit" type="button" aria-label="关闭"><svg><use href="#i-close" /></svg></button>
-        </header>
-        <form id="localEditForm" class="playlist-form">
-          <label class="field"><span>歌曲名</span><input id="localNameInput" type="text" maxlength="80" /></label>
-          <label class="field"><span>歌手</span><input id="localArtistInput" type="text" maxlength="80" /></label>
-          <label class="field"><span>专辑</span><input id="localAlbumInput" type="text" maxlength="80" /></label>
-          <label class="field"><span>封面 URL</span><input id="localCoverInput" type="url" placeholder="https://..." /></label>
-          <button class="login-submit" type="submit">保存信息</button>
-        </form>
-      </section>
-    </div>
-
     <div class="app-modal" id="addToPlaylistModal" hidden>
       <div class="app-modal-backdrop" data-close-modal="addToPlaylist"></div>
       <section class="playlist-dialog" role="dialog" aria-modal="true" aria-labelledby="addToPlaylistTitle">
@@ -745,7 +725,6 @@
           <nav class="mobile-drawer-nav">
             <button data-route="liked" type="button"><svg><use href="#i-heart" /></svg><span>喜欢的音乐</span></button>
             <button data-route="recent" type="button"><svg><use href="#i-clock" /></svg><span>最近播放</span></button>
-            <button data-route="local" type="button"><svg><use href="#i-folder" /></svg><span>本地音乐</span></button>
             <button data-route="favorites" type="button"><svg><use href="#i-star" /></svg><span>我的收藏</span></button>
             <button data-route="cloud" type="button"><svg><use href="#i-cloud" /></svg><span>音乐云盘</span></button>
             <button data-route="queue" type="button"><svg><use href="#i-list" /></svg><span>播放队列</span></button>

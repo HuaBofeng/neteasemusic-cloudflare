@@ -17,7 +17,6 @@ const routes = [
   "mv/10930186",
   "liked",
   "recent",
-  "local",
   "favorites",
   "cloud",
   "queue",

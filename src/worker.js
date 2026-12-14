@@ -1712,10 +1712,15 @@ async function handleUser(env, request, url) {
     url.searchParams.get("id") || url.searchParams.get("uid") || profile?.userId,
     "用户 ID"
   );
+  const isSelf = String(uid) === String(profile?.userId || "");
   const [detail, subcount, level, playlists] = await Promise.allSettled([
     ncmRequest(`/api/v1/user/detail/${uid}`, {}, { cookie }),
-    ncmRequest("/api/subcount", {}, { cookie }),
-    ncmRequest("/api/user/level", {}, { cookie }),
+    isSelf
+      ? ncmRequest("/api/subcount", {}, { cookie })
+      : Promise.resolve({}),
+    isSelf
+      ? ncmRequest("/api/user/level", {}, { cookie })
+      : Promise.resolve({ data: { level: 0 } }),
     ncmRequest("/api/user/playlist", { uid, limit: 1000, offset: 0 }, { cookie })
   ]);
   const detailData = detail.status === "fulfilled" ? detail.value : {};
@@ -2141,6 +2146,13 @@ async function handleCloudDetail(env, request, url) {
   });
 }
 
+function md5Base64(hex) {
+  const bytes = Uint8Array.from(String(hex).match(/.{2}/g) || [], (part) =>
+    parseInt(part, 16)
+  );
+  return btoa(String.fromCharCode(...bytes));
+}
+
 async function uploadCloudAudio(env, cookie, { bytes, filename, mime, title, artist, album }) {
   if (!bytes?.length) throw new HttpError("音频文件为空", 400, "EMPTY_AUDIO");
   if (bytes.length > 85 * 1024 * 1024) {
@@ -2160,7 +2172,7 @@ async function uploadCloudAudio(env, cookie, { bytes, filename, mime, title, art
     "/api/cloud/upload/check",
     {
       bitrate,
-      ext: "",
+      ext,
       length: bytes.length,
       md5,
       songId: "0",
@@ -2191,22 +2203,23 @@ async function uploadCloudAudio(env, cookie, { bytes, filename, mime, title, art
     throw new HttpError(tokenData?.message || "云盘上传凭证获取失败", 502, "CLOUD_TOKEN");
   }
 
-  if (check.needUpload !== false) {
+  const needUpload = check.needUpload !== false && check.needUpload !== "false";
+  if (needUpload) {
     const lbsResponse = await fetch(
       "https://wanproxy.127.net/lbs?version=1.0&bucketname=jd-musicrep-privatecloud-audio-public",
       { headers: { "User-Agent": USER_AGENT } }
     );
     const lbs = await lbsResponse.json();
-    const host = lbs?.upload?.[0] || lbs?.nos_upload?.[0];
+    const host = String(lbs?.upload?.[0] || lbs?.nos_upload?.[0] || "").replace(/\/$/, "");
     if (!host) throw new HttpError("云盘上传节点获取失败", 502, "CLOUD_LBS");
-    const objectKey = String(tokenResult.objectKey).replace("/", "%2F");
+    const objectKey = encodeURIComponent(String(tokenResult.objectKey));
     const uploadResponse = await fetch(
       `${host}/jd-musicrep-privatecloud-audio-public/${objectKey}?offset=0&complete=true&version=1.0`,
       {
         method: "POST",
         headers: {
           "x-nos-token": String(tokenResult.token),
-          "Content-MD5": md5,
+          "Content-MD5": md5Base64(md5),
           "Content-Type": mime || "audio/mpeg"
         },
         body: bytes
@@ -2289,21 +2302,66 @@ async function handleCloudImport(env, request) {
     getSongDetail(id, { cookie }),
     getSongUrl(id, level, { cookie })
   ]);
-  if (!audioResult.audio?.url) {
+  const audio = audioResult.audio;
+  if (!audio?.url) {
     throw new HttpError(audioResult.audioError || "没有可用音频", 502, "NO_AUDIO");
   }
-  const audioResponse = await fetch(audioResult.audio.url, {
-    headers: { "User-Agent": USER_AGENT, Referer: "https://music.163.com/" }
+  if (audio.trialSeconds) {
+    throw new HttpError("当前账号只能获取试听片段，无法转存完整歌曲", 403, "TRIAL_AUDIO");
+  }
+  const audioResponse = await fetch(audio.url, {
+    headers: {
+      "User-Agent": USER_AGENT,
+      Referer: "https://music.163.com/"
+    }
   });
   if (!audioResponse.ok) {
-    throw new HttpError("音频下载失败", 502, "AUDIO_FETCH_FAILED");
+    throw new HttpError(
+      `音频下载失败（HTTP ${audioResponse.status}）`,
+      502,
+      "AUDIO_FETCH_FAILED"
+    );
   }
   const bytes = new Uint8Array(await audioResponse.arrayBuffer());
-  const ext = String(audioResult.audio.type || "mp3").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp3";
+  const ext = String(audio.type || "mp3")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "") || "mp3";
+  const md5 = md5Hex(bytes);
+  const filename = `${detail.song.name} - ${detail.song.artistText}.${ext}`;
+
+  // 网易云已有同源文件时，/cloud/import 可免上传直接入库。
+  try {
+    const imported = await ncmRequest(
+      "/api/cloud/import",
+      {
+        song: String(id),
+        fileType: ext,
+        fileSize: String(bytes.length),
+        bitrate: String(audio.br || 999000),
+        md5
+      },
+      { cookie, timeout: 60000 }
+    );
+    if (Number(imported?.code || 0) === 200) {
+      return json({
+        ok: true,
+        result: {
+          songId: String(imported.songId || imported.songid || ""),
+          method: "import",
+          level: audio.actualLevel,
+          size: bytes.length,
+          md5
+        }
+      });
+    }
+  } catch {
+    // 文件不在网易云音源库时继续走上传。
+  }
+
   const result = await uploadCloudAudio(env, cookie, {
     bytes,
-    filename: `${detail.song.name} - ${detail.song.artistText}.${ext}`,
-    mime: `audio/${ext}`,
+    filename,
+    mime: ext === "mp3" ? "audio/mpeg" : `audio/${ext}`,
     title: detail.song.name,
     artist: detail.song.artistText,
     album: detail.song.album
@@ -2312,8 +2370,9 @@ async function handleCloudImport(env, request) {
     ok: true,
     result: {
       ...result,
+      method: "upload",
       originalId: id,
-      level: audioResult.audio.actualLevel,
+      level: audio.actualLevel,
       size: bytes.length
     }
   });
