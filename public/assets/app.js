@@ -315,7 +315,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.4";
+  const APP_VERSION = "2.6.5";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -7020,4 +7020,3 @@
     showToast(`已恢复上次播放：${saved.current.name || "歌曲"}`);
   }
 })();
-
