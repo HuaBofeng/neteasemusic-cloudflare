@@ -3357,7 +3357,7 @@ body.modal-open .page {
     animation: menu-enter var(--motion-fast) var(--ease-out) both;
   }
 
-  .toast:not(:empty) {
+  .toast.show:not(:empty) {
     animation: toast-enter var(--motion-fast) var(--ease-out) both;
   }
 
