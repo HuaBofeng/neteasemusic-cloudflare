@@ -87,9 +87,27 @@ await page.evaluate(() => document.querySelectorAll(".app-modal").forEach((modal
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, hasTouch: true });
 await go("home", 6500);
 await page.screenshot({ path: `${OUT}/mobile.png` });
+await page.$eval("#mobileMenuBtn", (element) => element.click());
+await sleep(500);
+await page.screenshot({ path: `${OUT}/mobile-menu.png` });
+await page.$eval("[data-close-mobile-drawer]", (element) => element.click());
+await sleep(300);
 await page.$eval('.song-row[data-index="0"]', (element) => element.click()).catch(() => {});
 await sleep(3000);
 await page.screenshot({ path: `${OUT}/mobile-player.png` });
+await page.evaluate(() => {
+  const row = document.querySelector('.song-row[data-index="0"]');
+  row?.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 195,
+      clientY: 620
+    })
+  );
+});
+await sleep(600);
+await page.screenshot({ path: `${OUT}/mobile-actions.png` });
 
 await browser.close();
 console.log("screenshots written to", OUT);
