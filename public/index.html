@@ -503,6 +503,40 @@
           <button class="np-play" id="npPlay" type="button" aria-label="播放"><svg id="npPlayIcon"><use href="#i-play" /></svg></button>
           <button class="np-side-button" id="npNext" type="button" aria-label="下一首"><svg><use href="#i-next" /></svg></button>
         </div>
+        <div class="np-actions-wrap">
+          <div class="np-actions" role="toolbar" aria-label="全屏播放操作">
+            <button class="np-action" id="npLike" type="button" aria-label="喜欢" aria-pressed="false">
+              <svg id="npLikeIcon"><use href="#i-heart" /></svg>
+              <span class="np-action-label" id="npLikeLabel">喜欢</span>
+            </button>
+            <button class="np-action" id="npModeBtn" type="button" aria-label="播放顺序：列表循环" aria-haspopup="true" aria-expanded="false" title="播放顺序：列表循环">
+              <svg id="npModeIcon"><use href="#i-repeat" /></svg>
+              <span class="np-action-label" id="npModeLabel">列表循环</span>
+            </button>
+            <button class="np-action np-action-queue" id="npQueueBtn" type="button" aria-label="播放列表">
+              <svg><use href="#i-list" /></svg>
+              <span class="np-action-label">播放列表</span>
+              <small class="np-action-count" id="npQueueCount">0</small>
+            </button>
+            <button class="np-action" id="npCommentsBtn" type="button" aria-label="查看评论">
+              <svg><use href="#i-comment" /></svg>
+              <span class="np-action-label">评论</span>
+            </button>
+            <button class="np-action" id="npMvBtn" type="button" aria-label="播放 MV" hidden>
+              <svg><use href="#i-video" /></svg>
+              <span class="np-action-label">MV</span>
+            </button>
+            <button class="np-action" id="npMoreBtn" type="button" aria-label="更多播放功能" aria-haspopup="true" aria-expanded="false">
+              <svg><use href="#i-more" /></svg>
+              <span class="np-action-label">更多</span>
+            </button>
+          </div>
+          <div class="np-mode-pop" id="npModePop" role="menu" aria-label="选择播放顺序" hidden>
+            <button type="button" role="menuitemradio" data-np-mode="loop" aria-checked="true"><svg><use href="#i-repeat" /></svg><span>列表循环</span></button>
+            <button type="button" role="menuitemradio" data-np-mode="single" aria-checked="false"><svg><use href="#i-repeat-one" /></svg><span>单曲循环</span></button>
+            <button type="button" role="menuitemradio" data-np-mode="shuffle" aria-checked="false"><svg><use href="#i-shuffle" /></svg><span>随机播放</span></button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -801,5 +835,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script src="/assets/app.bundle.min.js" defer></script>
+    <script src="/assets/now-playing.js" defer></script>
   </body>
 </html>
