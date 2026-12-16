@@ -4813,14 +4813,6 @@ html[data-theme="light"] .lyric-word.active {
   color: #ffaaa6;
 }
 
-.spectrum-canvas {
-  display: block;
-  width: 100%;
-  height: 42px;
-  margin-bottom: 2px;
-  opacity: 0.85;
-}
-
 /* ---------------- theme ---------------- */
 
 html[data-theme="light"] {
@@ -5242,9 +5234,6 @@ html[data-theme="light"] body.has-cover-color .np-shade {
     padding: 10px;
   }
 
-  .spectrum-canvas {
-    height: 30px;
-  }
 }
 
 

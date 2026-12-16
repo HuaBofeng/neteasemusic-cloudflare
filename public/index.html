@@ -479,7 +479,6 @@
       </div>
 
       <div class="np-controls">
-        <canvas class="spectrum-canvas" id="spectrumCanvas" width="640" height="48" aria-hidden="true"></canvas>
         <div class="np-progress">
           <span id="npCurrent">0:00</span>
           <input id="npProgress" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度" />
@@ -764,7 +763,7 @@
       <button data-route="profile" type="button"><svg><use href="#i-user" /></svg><span>我的</span></button>
     </nav>
 
-    <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
+    <audio id="audio" preload="metadata"></audio>
     <div class="song-context-menu" id="songContextMenu" hidden>
       <div class="context-song-name" id="contextSongName">歌曲</div>
       <div class="context-group">

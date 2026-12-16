@@ -1,35 +1,38 @@
 # 开发文档
 
-本文面向二次开发，说明声屿的架构、模块、数据流、页面体系、测试方式与扩展方法。
+这份文档写给需要修改声屿代码的人，主要说明项目结构、请求链路、数据格式和常见改动方式。代码不复杂，但前后端耦合点比较多，先看完这几节再动手会省不少时间。
 
-## 1. 技术栈
+## 技术栈
 
-- **运行时**：Cloudflare Workers（ES Module）
-- **静态资源**：Workers Static Assets（`public/`）
-- **后端**：原生 `fetch` + 网易云官方 `/api/*` 接口
-- **前端**：原生 JavaScript（IIFE SPA）+ CSS，无框架、无构建步骤
-- **存储**：Worker Session Cookie、`localStorage`
-- **测试**：Node.js 直接调用 Worker + Puppeteer
+- 运行时：Cloudflare Workers（ES Module）
+- 静态资源：Workers Static Assets，目录为 `public/`
+- 后端：原生 `fetch`，通过 `src/ncm.js` 适配 API Enhanced 或网易云直连
+- 前端：原生 JavaScript IIFE + CSS，没有框架和运行时构建步骤
+- 存储：Worker Session Cookie、浏览器 `localStorage`
+- 测试：Node.js 直接调用 Worker 处理器 + Puppeteer / Chrome
 
-## 2. 目录与模块
+## 目录与模块
 
 ```text
-src/worker.js    路由、Session、认证、业务处理器、直链跳转
-src/ncm.js       API Enhanced 适配、路径映射、Cookie 补全、数据归一化
-public/app.js    SPA：路由、渲染、播放器、交互、弹窗
-public/index.html 应用壳、SVG 图标、弹窗结构
-public/styles.css 基础样式（历史）
-public/redesign.css 2026 视觉重构、响应式、新组件
-public/qrcode.js 本地二维码生成
-public/sw.js     Service Worker（network-first）
-public/api-catalog.json 423 个接口目录
-public/api-map.json 文档路径到上游路径的映射
-tools/           自动化测试与截图脚本
+src/worker.js          路由、Session、认证、业务处理器、直链跳转
+src/ncm.js             请求适配、路径映射、Cookie 补全、数据归一化
+public/index.html      应用壳、SVG 图标、弹窗与抽屉结构
+public/assets/app.js   SPA：路由、渲染、播放器、交互、弹窗
+public/assets/styles.css    基础样式
+public/assets/redesign.css  视觉重构、响应式和新组件
+public/assets/qrcode.js     本地二维码生成
+public/assets/now-playing.js 全屏播放页扩展操作
+public/sw.js           Service Worker，静态资源 network-first
+public/api-catalog.json 接口目录
+public/api-map.json    文档路径到上游路径的映射
+tools/                 后端、云盘、E2E、巡检和截图脚本
 ```
 
-## 3. 请求链路
+浏览器实际加载的是 `public/assets/app.bundle.min.js` 和 `public/assets/app.bundle.min.css`。`app.js`、`styles.css`、`redesign.css` 是源码，修改后需要同步更新对应的 bundle 文件；当前项目没有自动压缩脚本，这一步需要手动完成（或用你习惯的压缩工具生成后覆盖）。`now-playing.js` 是独立加载的小脚本，不需要合并进主 bundle。改动静态资源后记得同时更新 `public/sw.js` 里的缓存版本，避免用户继续读到旧文件。
 
-### 3.1 页面请求
+## 请求链路
+
+静态页面和资源请求不进入 Worker 路由，而是直接交给 `ASSETS` 绑定：
 
 ```text
 GET /            → env.ASSETS.fetch(request)
@@ -37,49 +40,50 @@ GET /assets/*    → env.ASSETS.fetch(request)
 GET /api/*       → Worker route()
 ```
 
-### 3.2 网易云请求
+`fetch` 入口先读取数据源配置并调用 `configureNcm()`，然后处理可选的 `ACCESS_PASSWORD` Basic 认证，最后根据路径交给 `route()` 或静态资源。
 
-`src/ncm.js` 的 `ncmRequest(path, params, opts)`：
+### 网易云请求
 
-1. 补全 Cookie：`clientCookie(cookie)` 添加 `os=pc`、`appver`、`deviceId`、`__csrf` 等字段。
-2. 参数序列化：对象自动 `JSON.stringify`。
-3. 路径映射：把 Worker 内部的 `/api/...` 路径映射到 API Enhanced 路由（如 `/api/v3/song/detail` → `/song/detail`）。
-4. 请求 `NETEASE_API_BASE`（默认 `https://163.interface.focalors.ltd`），Cookie 同时放在请求体和 Cookie 头。
-5. 搜索接口使用 GET，其他接口使用 POST；失败时回退官方直连。
-6. 解析 JSON，返回原始网易云结构。
+所有网易云请求都经过 `src/ncm.js` 的 `ncmRequest(path, params, opts)`：
 
-> 云盘上传相关路由 API Enhanced 未提供，继续走官方直连；其余业务数据优先走 API Enhanced。
+1. `clientCookie()` 补全 `os=pc`、`appver`、`deviceId`、`__csrf` 等字段；
+2. 参数中的对象会先序列化；
+3. 内部路径通过 `EXTERNAL_PATH_MAP` 映射到上游路径，例如 `/api/v3/song/detail` → `/song/detail`；
+4. 根据 `NETEASE_API_BASE` 和 `DATA_SOURCE` 选择请求 API Enhanced 或直连网易云；
+5. 解析 JSON 后返回原始结构，业务层再按需要归一化。
 
-### 3.3 Session
+数据源的选择顺序大致是：请求 Cookie 中保存的用户选择 → 环境变量 `NETEASE_API_BASE` → 网易云直连。云盘上传等少数 API Enhanced 未提供的接口会单独走直连，修改这部分时注意不要只看 `ncmRequest` 的默认分支。
 
-- 登录成功后，Worker 把网易云 Cookie 做 Base64URL 编码，写入 `sy_cf_session`：
-  - `HttpOnly`
-  - `SameSite=Lax`
-  - HTTPS 下 `Secure`
-  - 30 天有效
-- `resolveCookie(request, env)` 的优先级：
-  1. 浏览器 Session Cookie
-  2. 环境变量 `NCM_COOKIE`
-  3. 游客
-- 前端 JS 永远读不到网易云 Cookie。
+### Session
 
-### 3.4 音频下载
+登录成功后，Worker 会把网易云 Cookie 编码后写入 `sy_cf_session`：
+
+- HttpOnly；
+- SameSite=Lax；
+- HTTPS 下带 Secure；
+- 记住登录时保留 30 天。
+
+`resolveCookie(request, env)` 的优先级为：浏览器 Session Cookie → `NCM_COOKIE` 环境变量 → 游客。前端脚本读不到网易云 Cookie，也不应该把 Cookie 传回前端。
+
+### 音频播放与下载
 
 ```text
+GET /api/song?id=&level=
+  → 查询歌曲详情与可用音质地址
+  → 返回音频 URL 和实际音质信息
+
 GET /api/download?id=&level=
-  → 取歌曲详情 + 目标音质 URL
+  → 查询目标音质地址
   → 302 Location: 网易云 CDN 直链
 ```
 
-Worker 不再读取音频流、不转发音频数据，也不设置 `Content-Disposition`。前端解析页直接使用 `/api/parse/song` 返回的 `items[].url`。
+Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链由网易云 CDN 签发，通常 20 分钟左右失效；前端在每次播放或下载前重新获取，不要把地址长期缓存。跨域音频链接的 `download` 属性可能被浏览器忽略，可以提示用户右键另存。
 
-> 直链由网易云 CDN 签发，约 20 分钟失效；跨域直链的 `download` 属性可能被浏览器忽略，必要时右键另存。
+## 数据归一化
 
-## 4. 数据归一化
+`src/ncm.js` 把网易云返回的多种结构统一成前端使用的格式。
 
-`src/ncm.js` 把网易云多种结构统一成前端格式。
-
-### 4.1 歌曲
+歌曲对象主要字段：
 
 ```js
 {
@@ -89,21 +93,9 @@ Worker 不再读取音频流、不转发音频数据，也不设置 `Content-Dis
 }
 ```
 
-`badges`：
+`badges` 包含 `fee`、`vip`、`paid`、`noCopyright`、`canPlay`、`canDownload`、`trial`、最高音质、可播放 / 可下载档位以及 `tags`。`qualities` 描述 8 个音质档位的可用状态。
 
-```js
-{
-  fee, vip, paid, noCopyright, canPlay, canDownload, trial,
-  maxLevel, maxLevelLabel,
-  playLevel, playLevelLabel,
-  downloadLevel, downloadLevelLabel,
-  tags: ["VIP", "母带", "试听", ...]
-}
-```
-
-`qualities`：8 档音质可用性。
-
-### 4.2 歌单
+歌单对象主要字段：
 
 ```js
 {
@@ -114,18 +106,11 @@ Worker 不再读取音频流、不转发音频数据，也不设置 `Content-Dis
 }
 ```
 
-### 4.3 分页
+歌单分页不依赖上游的 1000 首上限：先通过详情接口拿到完整 `trackIds`，按 `offset` / `limit` 切片，再通过歌曲详情接口每批 500 首取数据，返回 `songs`、`total`、`hasMore` 和 `nextOffset`。
 
-歌单分页不依赖接口的 1000 首上限：
+## 页面路由
 
-1. `/api/v6/playlist/detail` 获取全部 `trackIds`；
-2. 按 offset / limit 切片；
-3. `/api/v3/song/detail` 分批（每批 500）取歌曲详情；
-4. 返回 `songs + total + hasMore + nextOffset`。
-
-## 5. 路由表
-
-### 5.1 页面路由（hash）
+前端使用 hash 路由：
 
 | 路由 | 页面 |
 | --- | --- |
@@ -151,30 +136,17 @@ Worker 不再读取音频流、不转发音频数据，也不设置 `Content-Dis
 | `#/parse?tab=single|playlist&id=&auto=1` | 音质解析 |
 | `#/api` | API 控制台 |
 
-### 5.2 API 路由
+API 路由统一在 `src/worker.js` 的 `route()` 中注册，按功能分为健康检查 / 首页、搜索、歌曲与歌词、下载与解析、歌单、歌手 / 专辑 / MV、用户、喜欢与评论、云盘、认证和数据源等几组。改接口时先看 `route()`，不要只改前端。
 
-完整列表见 `src/worker.js` 的 `route()`。分组：
+## 前端结构
 
-- 健康检查 / 首页 / 发现
-- 搜索 + 建议 + 热搜
-- 歌曲 / 歌词 / 下载 / 解析
-- 歌单 CRUD / 收藏 / 封面 / 排序 / 分页
-- 歌手 / 专辑 / MV
-- 用户 / 关注 / 等级 / 听歌记录
-- 喜欢 / 评论
-- 云盘
-- 登录 / 会话 / 扫码 / 验证码
-- 通用 API 控制台
-
-## 6. 前端结构
-
-`public/app.js` 是一个 IIFE，内部按区块组织：
+`public/assets/app.js` 是一个 IIFE，内部按区块组织：
 
 ```text
 constants / state / els
 init / bindEvents
 routing
-page events (click / input / change / contextmenu)
+page events
 renderers
 player
 lyrics
@@ -185,162 +157,76 @@ api / utils
 playback persistence
 ```
 
-### 6.1 状态
+`state` 集中保存当前路由、页面数据、播放队列、当前歌曲、播放模式、音质、音量、搜索 / 歌单 / 云盘 / 解析分页、登录用户和喜欢列表等。页面渲染函数生成 HTML 字符串写入 `#page`，交互通过 `data-*` 属性委托到 `#page`，这样不需要给每个列表项绑定事件。
 
-`state` 集中保存：
+播放器相关的主要函数：
 
-- 当前路由、页面歌曲、播放队列、当前歌曲
-- 播放模式、音质、音量
-- 搜索历史、搜索结果分页
-- 歌单分页、云盘分页、解析分页
-- 登录用户、喜欢列表
-- 各类弹窗当前目标
-
-### 6.2 渲染
-
-- 每个页面一个 `renderXxx()` 函数，生成字符串写入 `#page`；
-- 事件统一委托到 `#page`，通过 `data-*` 属性识别动作；
-- 弹窗使用 `openAppModal(name)` / `closeAppModal(name)`；
-- 路由切换时 `closeAllModals()`，避免弹窗残留。
-
-### 6.3 播放器
-
-- `loadTrack(song, { autoplay, seek })`：取 `/api/song`，设置 `audio.src`；
+- `loadTrack(song, { autoplay, seek })`：获取 `/api/song` 并设置 `audio.src`；
 - `playQueue(songs, index)`：替换队列并播放；
-- `insertPlayNext(song)`：插入到当前歌曲之后；
-- `savePlayback()` / `restorePlayback()`：队列与进度持久化；
-- `updatePlayerIcon()` / `syncRows()` / `renderNowPlaying()`：UI 同步。
+- `insertPlayNext(song)`：把歌曲插到当前歌曲后面；
+- `savePlayback()` / `restorePlayback()`：保存和恢复播放状态；
+- `updatePlayerIcon()`、`syncRows()`、`renderNowPlaying()`：同步播放器与页面状态。
 
-### 6.4 播放进度持久化
+全屏播放页的操作栏由 `public/assets/now-playing.js` 在页面加载后挂载。它复用主脚本里现有的隐藏按钮和状态元素，因此修改主播放器按钮 ID 或行为时，要同步检查这个文件。
 
-`localStorage` 键：`sy-playback-v2`
+播放进度保存在 `localStorage` 的 `sy-playback-v2` 键中，包含当前歌曲、队列、`queueIndex`、播放位置、时长、音量、音质和播放模式。`timeupdate`、`seeking`、`volumechange` 会节流保存，页面隐藏和关闭前也会保存；启动时恢复到上次位置但不会自动播放。
 
-```json
-{
-  "current": { "...song" },
-  "queue": [],
-  "queueIndex": 0,
-  "time": 42.5,
-  "duration": 240,
-  "volume": 0.8,
-  "level": "lossless",
-  "mode": "loop",
-  "at": 1790000000000
-}
-```
+视觉部分：`styles.css` 保留基础布局和历史样式，`redesign.css` 提供设计令牌、明暗主题、卡片、播放器、弹窗、API 控制台和移动端样式。主要断点为 1100px（收窄侧栏）、900px（图标侧栏）、760px（隐藏侧栏，显示底部 Tabbar 和迷你播放器）和 420px（进一步压缩）。
 
-- `timeupdate` / `seeking` / `volumechange` 节流保存；
-- `beforeunload` / 页面隐藏时保存；
-- 启动时 `restorePlayback()` 恢复并 seek，不自动播放（遵守浏览器自动播放策略）。
+## 接入新的网易云接口
 
-### 6.5 视觉系统
+1. 在 `src/ncm.js` 中补充需要的归一化函数或直接使用原始数据；
+2. 在 `src/worker.js` 编写 `handleXxx` 并在 `route()` 注册路径；
+3. 在前端调用接口并补充渲染和交互；
+4. 在 `tools/backend-test.mjs` 增加对应测试；
+5. 更新 README 的 API 参考和本文档的路由说明。
 
-- `styles.css`：基础布局与历史样式；
-- `redesign.css`：设计令牌、暗色 / 亮色、卡片、播放器、弹窗、API 控制台、移动端；
-- 断点：
-  - `1100px`：收窄侧栏
-  - `900px`：图标侧栏
-  - `760px`：隐藏侧栏，显示底部 Tabbar + 迷你播放器
-  - `420px`：进一步压缩
+`public/api-map.json` 由 `tools/gen-api-map.mjs` 生成，用于 API 控制台把文档路径映射到真实上游路径。重新生成需要本机存在 NeteaseCloudMusicApi 源码目录，可以在脚本中调整 `MODULE_DIR`。
 
-## 7. 网易云接口接入
+文档参数和上游参数偶尔不一致，比如搜索接口文档用 `keywords`，上游用 `s`；歌曲 URL 接口文档用 `id`，上游用 `ids: "[id]"`。前端的 `apiDefaultParams()` 处理了常用接口，冷门接口可以在控制台里手动改 JSON。
 
-### 7.1 新增一个接口
+## 安全设计
 
-1. 在 `src/ncm.js` 写归一化函数（如需）。
-2. 在 `src/worker.js` 写 handler。
-3. 在 `route()` 注册路径。
-4. 在 `public/app.js` 写调用与渲染。
-5. 在 `tools/backend-test.mjs` 加入测试。
-6. 在 README / DEVELOPMENT 的路由表补充。
+- 网易云 Cookie 只保存在 Worker Session 和 Secret 中，不写入前端；
+- API 控制台屏蔽登录、验证码、Token、注册等涉及凭据的接口；
+- 支持 `ACCESS_PASSWORD` 给整站加一层 HTTP Basic 认证；
+- 不把 Cookie 写进日志，也不把 Cookie、Token 提交到仓库。
 
-### 7.2 上游路径映射
-
-`public/api-map.json` 由 `tools/gen-api-map.mjs` 生成，把 NeteaseCloudMusicApi 文档路径映射到真实上游路径。API 控制台用它自动填充「上游接口路径」。
-
-重新生成：
-
-```bash
-node tools/gen-api-map.mjs
-```
-
-> 需要本机存在 NeteaseCloudMusicApi 源码目录；脚本中的 `MODULE_DIR` 可修改。
-
-### 7.3 参数差异
-
-文档参数名与上游参数名可能不同，例如：
-
-- `/search` 文档用 `keywords`，上游 `/api/cloudsearch/pc` 用 `s`；
-- `/song/url/v1` 文档用 `id`，上游用 `ids: "[id]"`。
-
-`public/app.js` 的 `apiDefaultParams()` 对常用接口做了转换；冷门接口可在控制台手动改 JSON。
-
-## 8. 安全设计
-
-- 网易云 Cookie 只存在 Worker Session / Secret；
-- 前端不能读取 Cookie；
-- API 控制台屏蔽登录、验证码、Token、注册等敏感接口；
-- 可选 `ACCESS_PASSWORD` HTTP Basic 整站保护；
-- 不记录 Cookie 到日志；
-- 不把 Cookie、Token 写入仓库。
-
-## 9. 测试
-
-### 9.1 后端
+## 测试与截图
 
 ```bash
 node tools/backend-test.mjs
-```
-
-覆盖 55 项：健康检查、登录态、首页、7 类搜索、歌曲、歌词、歌单分页、歌手、专辑、MV、评论、解析、云盘、下载、歌单 CRUD、喜欢、收藏、API 控制台。
-
-### 9.2 浏览器 E2E
-
-```bash
+node tools/cloud-test.mjs
 node tools/e2e-test.mjs
-```
-
-覆盖：播放、刷新恢复、下一首播放、搜索切换、创建 / 改名 / 加歌 / 删歌 / 删除歌单、解析、API 控制台。
-
-### 9.3 全路由巡检
-
-```bash
 node tools/sweep.mjs
-```
-
-### 9.4 截图
-
-```bash
 node tools/screenshots.mjs
 ```
 
-生成 `docs/*.png`。
+后端测试覆盖健康检查、登录态、首页、搜索、歌曲、歌词、歌单分页、歌手、专辑、MV、评论、解析、云盘、下载、歌单 CRUD、喜欢、收藏和 API 控制台。云盘测试需要本地准备一个有效的音频文件 `sample2.mp3`。浏览器脚本默认访问线上地址，可以通过 `BASE_URL` 指向本地；Chrome 可执行文件可以通过 `CHROME_PATH` 指定。
 
-## 10. Cloudflare 限制与注意事项
+## Cloudflare 注意点
 
-- 全局作用域禁止随机数 / IO；所有随机与请求逻辑必须放在 handler 内。
-- 免费套餐请求体上限 100MB；云盘上传建议 ≤ 85MB。
-- 单次请求子请求数有限；批量解析使用 `mapLimit(…, 3)` 控制并发。
-- Worker 内存 128MB；大文件上传会整块读入，注意限制。
-- 音频直链约 20 分钟失效；不要长期缓存 URL。
-- 静态资源使用 Workers Assets，新增文件后重新 `wrangler deploy`。
+- Workers 全局作用域不能执行随机数生成和 IO，这些逻辑要放在请求处理函数内；
+- 免费套餐请求体上限为 100MB，云盘上传建议控制在 85MB 以内；
+- 单次请求的子请求数量有限，批量解析时要控制并发，当前使用 `mapLimit(..., 3)`；
+- Worker 内存有限，大文件上传会整块读入，注意限制请求体；
+- 音频直链时效短，不要长期缓存；
+- 新增静态文件后需要重新部署，并同步检查 `public/sw.js` 的缓存列表和版本号。
 
-## 11. 代码约定
+## 代码约定
 
-- 后端使用 ES Module，函数命名 `handleXxx`，工具函数 `normalizeXxx`。
-- 前端事件使用 `data-*` 委托，避免为每行绑定监听。
-- 所有用户输入经过 `esc()` 转义再拼 HTML。
-- 任何写操作都要有 loading / disabled / 错误提示。
-- 任何删除操作都要 `confirm()`。
-- 新增弹窗必须注册到 `openAppModal` / `closeAppModal`，并支持 Esc 关闭。
-- 新增页面必须加入 `route()`、`pageTitle`、导航和 `sweep.mjs`。
+- 后端使用 ES Module，业务处理器命名为 `handleXxx`，归一化函数命名为 `normalizeXxx`；
+- 前端交互使用 `data-*` 属性和事件委托，不为每一行单独绑定监听；
+- 所有用户输入经过 `esc()` 转义后再拼接 HTML；
+- 写操作要有 loading / disabled 状态和错误提示，删除操作使用 `confirm()`；
+- 新弹窗要注册到 `openAppModal()` / `closeAppModal()`，并支持 Esc 关闭；
+- 新页面要加入前端路由、页面标题、导航入口和 `tools/sweep.mjs`。
 
-## 12. 后续可扩展方向
+## 后续可以做的事
 
-- 播客 / 电台详情页
-- 歌词海报分享
-- 一起听
-- 均衡器 / 音效
-- Last.fm / ListenBrainz Scrobble
-- 多账号切换
-- 歌单导入导出
+- 播客和电台详情页；
+- 歌词海报分享；
+- 一起听；
+- Last.fm / ListenBrainz Scrobble；
+- 多账号切换；
+- 歌单导入导出。

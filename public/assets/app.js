@@ -164,7 +164,6 @@
     commentsHasMore: false,
     commentsLoading: false,
     deferredInstallPrompt: null,
-    spectrumFrame: 0,
     fadeTimer: 0,
     desktopLyricsWindow: null,
   };
@@ -274,7 +273,6 @@
     mvBtn: $("mvBtn"),
     commentsBtn: $("commentsBtn"),
     desktopLyricsBtn: $("desktopLyricsBtn"),
-    spectrumCanvas: $("spectrumCanvas"),
     addToPlaylistModal: $("addToPlaylistModal"),
     addToPlaylistList: $("addToPlaylistList"),
     loginModal: $("loginModal"),
@@ -308,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.11";
+  const APP_VERSION = "2.6.13";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -403,7 +401,6 @@
     updateProgressUI(0, 0);
     applyAccent();
     applyTheme();
-    startSpectrum();
     audio.playbackRate = state.playbackRate;
     updatePlaybackRateUI();
     updateABLoopUI();
@@ -4201,7 +4198,7 @@
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  /* ---------------- theme / color / spectrum ---------------- */
+  /* ---------------- theme / color ---------------- */
 
   function applyAccent() {
     const color = /^#[0-9a-f]{6}$/i.test(state.accent)
@@ -4287,143 +4284,6 @@
     }
     document.body.style.setProperty("--cover-accent", `hsl(${hash} 58% 48%)`);
     document.body.classList.add("has-cover-color");
-  }
-
-  function startSpectrum() {
-    const canvas = els.spectrumCanvas;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const bars = 52;
-    let audioCtx = null;
-    let analyser = null;
-    let frequencyData = null;
-    const levels = new Array(bars).fill(0);
-
-    const ensureAnalyser = () => {
-      if (analyser) {
-        if (audioCtx && audioCtx.state === "suspended") {
-          audioCtx.resume().catch(() => {});
-        }
-        return true;
-      }
-      const AudioCtor = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtor) return false;
-      try {
-        audioCtx = new AudioCtor();
-        const source = audioCtx.createMediaElementSource(audio);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 1024;
-        analyser.smoothingTimeConstant = 0.78;
-        analyser.minDecibels = -90;
-        analyser.maxDecibels = -20;
-        source.connect(analyser);
-        analyser.connect(audioCtx.destination);
-        frequencyData = new Uint8Array(analyser.frequencyBinCount);
-        if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
-        return true;
-      } catch {
-        audioCtx = null;
-        analyser = null;
-        frequencyData = null;
-        return false;
-      }
-    };
-
-    document.addEventListener("pointerdown", ensureAnalyser, {
-      capture: true,
-      passive: true
-    });
-    document.addEventListener("keydown", ensureAnalyser, {
-      capture: true,
-      passive: true
-    });
-    audio.addEventListener("play", () => {
-      if (ensureAnalyser() && audioCtx?.state === "suspended") {
-        audioCtx.resume().catch(() => {});
-      }
-    });
-
-    const draw = () => {
-      if (els.nowPlaying.hidden) {
-        state.spectrumFrame = requestAnimationFrame(draw);
-        return;
-      }
-      const width = canvas.width;
-      const height = canvas.height;
-      ctx.clearRect(0, 0, width, height);
-      const active = Boolean(state.current && !audio.paused);
-      const now = performance.now() / 1000;
-      const gap = 3;
-      const barWidth = (width - gap * (bars - 1)) / bars;
-      const color =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--cover-accent")
-          .trim() || "#ff5b62";
-      ctx.fillStyle = color;
-
-      const hasSignal = Boolean(active && analyser && frequencyData);
-      if (hasSignal) {
-        if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
-        analyser.getByteFrequencyData(frequencyData);
-      }
-      const nyquist = audioCtx ? audioCtx.sampleRate / 2 : 22050;
-      const binCount = frequencyData ? frequencyData.length : 0;
-      const minFreq = 50;
-      const maxFreq = 14000;
-
-      for (let i = 0; i < bars; i += 1) {
-        let target = 0;
-        if (hasSignal) {
-          const f0 = minFreq * Math.pow(maxFreq / minFreq, i / bars);
-          const f1 = minFreq * Math.pow(maxFreq / minFreq, (i + 1) / bars);
-          const startBin = Math.min(
-            binCount - 1,
-            Math.floor((f0 / nyquist) * binCount)
-          );
-          const endBin = Math.min(
-            binCount,
-            Math.max(startBin + 1, Math.ceil((f1 / nyquist) * binCount))
-          );
-          let sum = 0;
-          for (let b = startBin; b < endBin; b += 1) {
-            sum += frequencyData[b];
-          }
-          const value = sum / Math.max(1, endBin - startBin) / 255;
-          target = Math.min(1, Math.pow(value, 0.8) * 1.25);
-        }
-        const previous = levels[i];
-        if (target > previous) {
-          levels[i] = previous + (target - previous) * 0.55;
-        } else {
-          levels[i] = previous * 0.88;
-        }
-        let level;
-        if (hasSignal) {
-          level = Math.max(0.05, levels[i]);
-        } else if (active) {
-          const wave = Math.sin(now * 3 + i * 0.55) * 0.5 + 0.5;
-          const wave2 = Math.sin(now * 1.7 - i * 0.9) * 0.5 + 0.5;
-          level = 0.16 + wave * 0.45 + wave2 * 0.3;
-        } else {
-          const idleWave = Math.sin(now * 1.5 + i * 0.4) * 0.5 + 0.5;
-          level = 0.05 + idleWave * 0.04;
-        }
-        const barHeight = Math.max(2, level * height);
-        ctx.globalAlpha = 0.45 + level * 0.55;
-        ctx.fillRect(
-          i * (barWidth + gap),
-          height - barHeight,
-          barWidth,
-          barHeight
-        );
-      }
-      ctx.globalAlpha = 1;
-      state.spectrumFrame = requestAnimationFrame(draw);
-    };
-    cancelAnimationFrame(state.spectrumFrame);
-    draw();
   }
 
   /* ---------------- app modals / comments / mv ---------------- */
