@@ -194,14 +194,6 @@
     accountProfileBtn: $("accountProfileBtn"),
     accountSettingsBtn: $("accountSettingsBtn"),
     accountLogoutBtn: $("accountLogoutBtn"),
-    sidebarLogin: $("sidebarLogin"),
-    sidebarProfile: $("sidebarProfile"),
-    sidebarAvatar: $("sidebarAvatar"),
-    sidebarAvatarImg: $("sidebarAvatarImg"),
-    sidebarAvatarFallback: $("sidebarAvatarFallback"),
-    sidebarUserName: $("sidebarUserName"),
-    sidebarVip: $("sidebarVip"),
-    logoutBtn: $("logoutBtn"),
     sidebarPlaylists: $("sidebarPlaylists"),
     refreshPlaylists: $("refreshPlaylists"),
     player: $("player"),
@@ -323,7 +315,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.9";
+  const APP_VERSION = "2.6.10";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -524,7 +516,6 @@
     window.addEventListener("scroll", closeSongContextMenu, true);
 
     els.loginBtn.addEventListener("click", openLogin);
-    els.sidebarLogin.addEventListener("click", openLogin);
     els.topUser.addEventListener("click", (event) => {
       event.stopPropagation();
       toggleAccountMenu();
@@ -576,7 +567,6 @@
       writePref("sy-remember-login", state.rememberLogin ? "1" : "0");
       if (state.user) updateAccountMenuMeta();
     });
-    els.logoutBtn.addEventListener("click", onLogout);
     els.refreshPlaylists.addEventListener("click", () => {
       if (!state.user) openLogin();
       else loadSidebarPlaylists();
@@ -6426,8 +6416,6 @@
     const loggedIn = Boolean(profile);
     els.loginBtn.hidden = loggedIn;
     els.topUser.hidden = !loggedIn;
-    els.sidebarLogin.hidden = loggedIn;
-    els.sidebarProfile.hidden = !loggedIn;
     if (els.mobileDrawerAccount) els.mobileDrawerAccount.hidden = !loggedIn;
     if (els.mobileDrawerLogout) els.mobileDrawerLogout.hidden = !loggedIn;
     if (els.mobileDrawerLoginLabel) {
@@ -6443,14 +6431,11 @@
     if (!profile) return;
     const nickname = profile.nickname || "网易云用户";
     els.topUserName.textContent = nickname;
-    els.sidebarUserName.textContent = nickname;
-    els.sidebarVip.hidden = !(Number(profile.vipType || 0) > 0);
     els.accountMenuName.textContent = nickname;
     if (els.mobileDrawerUserName) els.mobileDrawerUserName.textContent = nickname;
     updateAccountMenuMeta();
     const avatar = imgUrl(profile.avatarUrl, 96);
     applyAvatar(els.topAvatar, els.topAvatarImg, avatar, nickname);
-    applyAvatar(els.sidebarAvatar, els.sidebarAvatarImg, avatar, nickname);
     applyAvatar(els.accountMenuAvatar, els.accountMenuAvatarImg, avatar, nickname);
     if (els.mobileDrawerAvatar) {
       applyAvatar(els.mobileDrawerAvatar, els.mobileDrawerAvatarImg, avatar, nickname);

@@ -1,6 +1,6 @@
 {
   "name": "shengyu-cloudflare",
-  "version": "2.6.9",
+  "version": "2.6.10",
   "private": true,
   "type": "module",
   "description": "声屿 - 自包含的网易云音乐网页客户端，部署在 Cloudflare Workers，支持歌单管理、云盘、音质解析与批量下载。",

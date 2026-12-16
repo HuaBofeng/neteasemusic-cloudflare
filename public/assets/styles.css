@@ -165,7 +165,7 @@ svg {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 12px 82px;
+  padding: 8px 12px 24px;
 }
 
 .nav-label {
