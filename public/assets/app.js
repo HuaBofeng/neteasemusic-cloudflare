@@ -252,13 +252,6 @@
     mobileMoreBtn: $("mobileMoreBtn"),
     mobileMenuBtn: $("mobileMenuBtn"),
     mobileDrawer: $("mobileDrawer"),
-    mobileDrawerLogin: $("mobileDrawerLogin"),
-    mobileDrawerLoginLabel: $("mobileDrawerLoginLabel"),
-    mobileDrawerLogout: $("mobileDrawerLogout"),
-    mobileDrawerAccount: $("mobileDrawerAccount"),
-    mobileDrawerAvatar: $("mobileDrawerAvatar"),
-    mobileDrawerAvatarImg: $("mobileDrawerAvatarImg"),
-    mobileDrawerUserName: $("mobileDrawerUserName"),
     toast: $("toast"),
     songContextMenu: $("songContextMenu"),
     contextSongName: $("contextSongName"),
@@ -315,7 +308,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.10";
+  const APP_VERSION = "2.6.11";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -610,15 +603,6 @@
         closeMobileDrawer();
         navigate(routeButton.dataset.route);
       }
-    });
-    els.mobileDrawerLogin?.addEventListener("click", () => {
-      closeMobileDrawer();
-      if (state.user) switchAccount();
-      else openLogin();
-    });
-    els.mobileDrawerLogout?.addEventListener("click", () => {
-      closeMobileDrawer();
-      onLogout();
     });
     els.playModeBtn.addEventListener("click", cyclePlayMode);
     els.oneClickParseBtn.addEventListener("click", oneClickParseCurrent);
@@ -6416,30 +6400,14 @@
     const loggedIn = Boolean(profile);
     els.loginBtn.hidden = loggedIn;
     els.topUser.hidden = !loggedIn;
-    if (els.mobileDrawerAccount) els.mobileDrawerAccount.hidden = !loggedIn;
-    if (els.mobileDrawerLogout) els.mobileDrawerLogout.hidden = !loggedIn;
-    if (els.mobileDrawerLoginLabel) {
-      els.mobileDrawerLoginLabel.textContent = loggedIn ? "切换账号" : "登录网易云";
-    }
-    if (els.mobileDrawerLogin) {
-      els.mobileDrawerLogin.setAttribute(
-        "aria-label",
-        loggedIn ? "切换账号" : "登录网易云"
-      );
-      els.mobileDrawerLogin.classList.toggle("is-logged-in", loggedIn);
-    }
     if (!profile) return;
     const nickname = profile.nickname || "网易云用户";
     els.topUserName.textContent = nickname;
     els.accountMenuName.textContent = nickname;
-    if (els.mobileDrawerUserName) els.mobileDrawerUserName.textContent = nickname;
     updateAccountMenuMeta();
     const avatar = imgUrl(profile.avatarUrl, 96);
     applyAvatar(els.topAvatar, els.topAvatarImg, avatar, nickname);
     applyAvatar(els.accountMenuAvatar, els.accountMenuAvatarImg, avatar, nickname);
-    if (els.mobileDrawerAvatar) {
-      applyAvatar(els.mobileDrawerAvatar, els.mobileDrawerAvatarImg, avatar, nickname);
-    }
   }
 
   function setUser(profile) {
