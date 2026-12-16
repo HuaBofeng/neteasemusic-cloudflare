@@ -75,6 +75,8 @@
     likedHasMore: false,
     likedTotal: 0,
     user: null,
+    authSeq: 0,
+    authEpoch: 0,
     apiConfigured: false,
     level: readPref("yx-level", "exhigh"),
     volume: Number(readPref("yx-volume", "0.8")),
@@ -259,6 +261,12 @@
     mobileMenuBtn: $("mobileMenuBtn"),
     mobileDrawer: $("mobileDrawer"),
     mobileDrawerLogin: $("mobileDrawerLogin"),
+    mobileDrawerLoginLabel: $("mobileDrawerLoginLabel"),
+    mobileDrawerLogout: $("mobileDrawerLogout"),
+    mobileDrawerAccount: $("mobileDrawerAccount"),
+    mobileDrawerAvatar: $("mobileDrawerAvatar"),
+    mobileDrawerAvatarImg: $("mobileDrawerAvatarImg"),
+    mobileDrawerUserName: $("mobileDrawerUserName"),
     toast: $("toast"),
     songContextMenu: $("songContextMenu"),
     contextSongName: $("contextSongName"),
@@ -315,7 +323,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.8";
+  const APP_VERSION = "2.6.9";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -617,6 +625,10 @@
       closeMobileDrawer();
       if (state.user) switchAccount();
       else openLogin();
+    });
+    els.mobileDrawerLogout?.addEventListener("click", () => {
+      closeMobileDrawer();
+      onLogout();
     });
     els.playModeBtn.addEventListener("click", cyclePlayMode);
     els.oneClickParseBtn.addEventListener("click", oneClickParseCurrent);
@@ -2850,6 +2862,7 @@
         throw new Error(data.error || "头像上传失败");
       }
       showToast("头像已更新");
+      await refreshProfileSummary();
       route();
     } catch (error) {
       showToast(error?.message || "头像上传失败");
@@ -2867,6 +2880,19 @@
       ? new Date(birthday).toISOString().slice(0, 10)
       : "";
     $("profileBirthdayInput").value = date;
+  }
+
+  async function refreshProfileSummary() {
+    if (!state.user) return;
+    const epoch = state.authEpoch;
+    try {
+      const data = await api("/api/user");
+      if (epoch !== state.authEpoch || !state.user || !data.profile) return;
+      state.user = data.profile;
+      syncAuthUI();
+    } catch {
+      /* keep the current profile */
+    }
   }
 
   async function onSubmitProfileEdit(event) {
@@ -2889,6 +2915,7 @@
       await postJson("/api/user/update", payload);
       showToast("个人资料已更新");
       closeAppModal("profileEdit");
+      await refreshProfileSummary();
       route();
     } catch (error) {
       showToast(error?.message || "资料更新失败");
@@ -6296,8 +6323,10 @@
 
   async function loadLikedIds() {
     if (!state.user) return;
+    const epoch = state.authEpoch;
     try {
       const data = await api("/api/liked");
+      if (epoch !== state.authEpoch || !state.user) return;
       state.likedIds = new Set((data.songs || []).map((song) => song.id));
       renderPlayer();
       syncRows();
@@ -6349,10 +6378,13 @@
   /* ---------------- auth ---------------- */
 
   async function initAuth() {
+    const authSeq = ++state.authSeq;
     try {
       const config = await api("/api/auth/config");
+      if (authSeq !== state.authSeq) return;
       state.apiConfigured = Boolean(config.apiConfigured);
     } catch {
+      if (authSeq !== state.authSeq) return;
       state.apiConfigured = false;
     }
 
@@ -6366,12 +6398,14 @@
 
     try {
       const session = await api("/api/auth/session");
+      if (authSeq !== state.authSeq) return;
       if (session.loggedIn && session.profile) {
         setUser(session.profile);
       } else {
         setGuest();
       }
     } catch {
+      if (authSeq !== state.authSeq) return;
       setGuest();
     }
   }
@@ -6387,8 +6421,46 @@
     }`;
   }
 
+  function syncAuthUI() {
+    const profile = state.user;
+    const loggedIn = Boolean(profile);
+    els.loginBtn.hidden = loggedIn;
+    els.topUser.hidden = !loggedIn;
+    els.sidebarLogin.hidden = loggedIn;
+    els.sidebarProfile.hidden = !loggedIn;
+    if (els.mobileDrawerAccount) els.mobileDrawerAccount.hidden = !loggedIn;
+    if (els.mobileDrawerLogout) els.mobileDrawerLogout.hidden = !loggedIn;
+    if (els.mobileDrawerLoginLabel) {
+      els.mobileDrawerLoginLabel.textContent = loggedIn ? "切换账号" : "登录网易云";
+    }
+    if (els.mobileDrawerLogin) {
+      els.mobileDrawerLogin.setAttribute(
+        "aria-label",
+        loggedIn ? "切换账号" : "登录网易云"
+      );
+      els.mobileDrawerLogin.classList.toggle("is-logged-in", loggedIn);
+    }
+    if (!profile) return;
+    const nickname = profile.nickname || "网易云用户";
+    els.topUserName.textContent = nickname;
+    els.sidebarUserName.textContent = nickname;
+    els.sidebarVip.hidden = !(Number(profile.vipType || 0) > 0);
+    els.accountMenuName.textContent = nickname;
+    if (els.mobileDrawerUserName) els.mobileDrawerUserName.textContent = nickname;
+    updateAccountMenuMeta();
+    const avatar = imgUrl(profile.avatarUrl, 96);
+    applyAvatar(els.topAvatar, els.topAvatarImg, avatar, nickname);
+    applyAvatar(els.sidebarAvatar, els.sidebarAvatarImg, avatar, nickname);
+    applyAvatar(els.accountMenuAvatar, els.accountMenuAvatarImg, avatar, nickname);
+    if (els.mobileDrawerAvatar) {
+      applyAvatar(els.mobileDrawerAvatar, els.mobileDrawerAvatarImg, avatar, nickname);
+    }
+  }
+
   function setUser(profile) {
     const previousUserId = readPref("sy-user-id", "");
+    state.authSeq += 1;
+    state.authEpoch += 1;
     state.user = profile || null;
     if (profile) {
       const nextUserId = String(profile.userId || "");
@@ -6406,36 +6478,14 @@
       setGuest();
       return;
     }
-
-    els.loginBtn.hidden = true;
-    els.topUser.hidden = false;
-    els.sidebarLogin.hidden = true;
-    els.sidebarProfile.hidden = false;
-    els.topUserName.textContent = profile.nickname || "网易云用户";
-    els.sidebarUserName.textContent = profile.nickname || "网易云用户";
-    els.sidebarVip.hidden = !(Number(profile.vipType || 0) > 0);
-    els.accountMenuName.textContent = profile.nickname || "网易云用户";
-    updateAccountMenuMeta();
-
-    const avatar = imgUrl(profile.avatarUrl, 96);
-    applyAvatar(els.topAvatar, els.topAvatarImg, avatar, profile.nickname);
-    applyAvatar(
-      els.sidebarAvatar,
-      els.sidebarAvatarImg,
-      avatar,
-      profile.nickname
-    );
-    applyAvatar(
-      els.accountMenuAvatar,
-      els.accountMenuAvatarImg,
-      avatar,
-      profile.nickname
-    );
+    syncAuthUI();
     loadSidebarPlaylists();
     loadLikedIds();
   }
 
   function setGuest() {
+    state.authSeq += 1;
+    state.authEpoch += 1;
     state.user = null;
     state.likedIds.clear();
     state.cloudSongs = [];
@@ -6445,13 +6495,10 @@
     } catch {
       /* ignore */
     }
-    els.loginBtn.hidden = false;
-    els.topUser.hidden = true;
-    els.sidebarLogin.hidden = false;
-    els.sidebarProfile.hidden = true;
     els.sidebarPlaylists.innerHTML =
       '<p class="sidebar-empty">登录后显示歌单</p>';
     els.playerLike.classList.remove("liked");
+    syncAuthUI();
     closeAccountMenu();
   }
 
@@ -6472,8 +6519,10 @@
 
   async function loadSidebarPlaylists() {
     if (!state.user) return;
+    const epoch = state.authEpoch;
     try {
       const data = await api("/api/user/playlists");
+      if (epoch !== state.authEpoch || !state.user) return;
       const items = (data.items || []).slice(0, 30);
       if (!items.length) {
         els.sidebarPlaylists.innerHTML =
@@ -6499,6 +6548,7 @@
           );
         });
     } catch {
+      if (epoch !== state.authEpoch || !state.user) return;
       els.sidebarPlaylists.innerHTML =
         '<p class="sidebar-empty">歌单加载失败</p>';
     }

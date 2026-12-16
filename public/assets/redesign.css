@@ -3752,3 +3752,60 @@ html[data-theme="light"] body.np-open .queue-drawer {
     width: min(200px, calc(100vw - 32px));
   }
 }
+
+/* ---------------- mobile drawer account sync ---------------- */
+
+.mobile-drawer-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(148, 171, 210, 0.06);
+}
+
+.mobile-drawer-account-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.mobile-drawer-account-copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-drawer-account-copy small {
+  color: var(--dim);
+  font-size: 9px;
+}
+
+.mobile-drawer-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mobile-drawer-actions button {
+  flex: 1;
+  width: auto;
+}
+
+#mobileDrawerLogout {
+  border-style: solid;
+  border-color: var(--line-strong);
+  background: rgba(148, 171, 210, 0.08);
+  color: #cbd5e4;
+}
+
+#mobileDrawerLogout:hover {
+  border-color: var(--line-strong);
+  background: rgba(148, 171, 210, 0.14);
+  color: #fff;
+}
