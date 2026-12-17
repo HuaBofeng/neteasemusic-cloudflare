@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.8.0 — 2026-12-17
+
+### 新增
+
+- 音频转码支持 WAV、MP3、FLAC、OGG（Vorbis）多种输出格式，可按输出格式选择采样率、位深、MP3 码率或 OGG 质量
+- 内置本地编码器资源：WAV 直接写入 PCM，MP3 / OGG 使用 wasm-media-encoders，FLAC 使用 libflacjs，无需访问外部 CDN
+- 输入继续支持浏览器可解码的 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS 等格式
+- 批量队列支持不同输出格式混合转换，每个文件保留自己的输出格式、采样率与下载按钮
+
+### 调整
+
+- 转码页面说明与格式选项改为动态切换
+- Service Worker 预缓存新增本地编码器文件
+- PWA 缓存版本升至 v21
+
+## 2.7.0 — 2026-12-17
+
+### 新增
+
+- 新增「音频转码」页面，可在浏览器本地把音频转换为 WAV
+- 支持单曲与批量转换、拖拽或文件选择、逐文件进度、失败提示和下载
+- 支持 44100 / 48000 / 96000 Hz 采样率，以及 16-bit PCM、24-bit PCM、32-bit Float 位深
+- 转换使用 OfflineAudioContext 离线解码，不播放声音，也不上传文件
+
+### 调整
+
+- 侧边栏和移动端抽屉增加「音频转码」入口
+- 新增 public/assets/converter.js 并加入 Service Worker 缓存列表
+- PWA 缓存版本升至 v20
+- README、DEVELOPMENT、TESTING 补充音频转码相关说明
+
 ## 2.6.13 — 2026-12-17
 
 ### 文档

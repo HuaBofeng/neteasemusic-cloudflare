@@ -22,6 +22,9 @@ public/assets/styles.css    基础样式
 public/assets/redesign.css  视觉重构、响应式和新组件
 public/assets/qrcode.js     本地二维码生成
 public/assets/now-playing.js 全屏播放页扩展操作
+public/assets/converter.js 本地音频转码工具（WAV / MP3 / FLAC / OGG）
+public/assets/audio/    wasm-media-encoders 脚本与 mp3 / ogg wasm
+public/assets/flac/     @audio/encode-flac 与 libflacjs 资源
 public/sw.js           Service Worker，静态资源 network-first
 public/api-catalog.json 接口目录
 public/api-map.json    文档路径到上游路径的映射
@@ -135,6 +138,7 @@ Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链
 | `#/heart` | 心动模式 |
 | `#/parse?tab=single|playlist&id=&auto=1` | 音质解析 |
 | `#/api` | API 控制台 |
+| `#/convert` | 音频转码（本地转 WAV） |
 
 API 路由统一在 `src/worker.js` 的 `route()` 中注册，按功能分为健康检查 / 首页、搜索、歌曲与歌词、下载与解析、歌单、歌手 / 专辑 / MV、用户、喜欢与评论、云盘、认证和数据源等几组。改接口时先看 `route()`，不要只改前端。
 
@@ -168,6 +172,8 @@ playback persistence
 - `updatePlayerIcon()`、`syncRows()`、`renderNowPlaying()`：同步播放器与页面状态。
 
 全屏播放页的操作栏由 `public/assets/now-playing.js` 在页面加载后挂载。它复用主脚本里现有的隐藏按钮和状态元素，因此修改主播放器按钮 ID 或行为时，要同步检查这个文件。
+
+音频转码页由 `public/assets/converter.js` 负责，主脚本的 `renderConvertPage()` 只调用 `window.ShengyuConverter.render(els.page)` 并渲染页面模板。转换流程为：读取文件 → 用 `OfflineAudioContext.decodeAudioData()` 按目标采样率解码 → 按所选输出格式编码 → 生成 Blob 供下载。WAV 由页面内代码直接写入 PCM / Float，MP3 与 OGG 通过动态加载的 `wasm-media-encoders` 编码，FLAC 通过 `@audio/encode-flac`（libflacjs）编码；这些编码器资源都在 `public/assets/` 中随项目一起部署。整个流程不会创建普通 `AudioContext`，也不会碰播放器的 `audio` 元素，因此转换时不会有声音，文件也不会离开浏览器。批量任务会在同一个队列里逐首处理，每个文件保存转换时的格式与参数，转换期间页面仍可操作。
 
 播放进度保存在 `localStorage` 的 `sy-playback-v2` 键中，包含当前歌曲、队列、`queueIndex`、播放位置、时长、音量、音质和播放模式。`timeupdate`、`seeking`、`volumechange` 会节流保存，页面隐藏和关闭前也会保存；启动时恢复到上次位置但不会自动播放。
 

@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.6.13";
+  const APP_VERSION = "2.8.0";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -915,6 +915,7 @@
         daily: "每日推荐 · 声屿",
         toplist: "排行榜 · 声屿",
         parse: "音质解析 · 声屿",
+        convert: "音频转码 · 声屿",
         search: "搜索 · 声屿",
         liked: "喜欢的音乐 · 声屿",
         recent: "最近播放 · 声屿",
@@ -1115,6 +1116,9 @@
         state.profileTab = routeInfo.tab === "playlists" ? "playlists" : "overview";
         state.pageSongs = [];
         renderProfilePage(data, data.playlists || [], { mine: false });
+      } else if (routeInfo.name === "convert") {
+        state.pageSongs = [];
+        renderConvertPage();
       } else if (routeInfo.name === "settings") {
         state.pageSongs = [];
         renderSettingsPage();
@@ -3387,6 +3391,14 @@
       showToast(error?.message || "数据源保存失败");
       await loadDataSource();
       renderSettingsPage();
+    }
+  }
+
+  function renderConvertPage() {
+    if (window.ShengyuConverter && typeof window.ShengyuConverter.render === "function") {
+      window.ShengyuConverter.render(els.page);
+    } else {
+      els.page.innerHTML = `<div class="page-inner"><div class="parse-error">转码组件加载失败，请刷新页面重试。</div></div>`;
     }
   }
 

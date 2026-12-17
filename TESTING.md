@@ -2,7 +2,7 @@
 
 这份文档记录项目现有的测试脚本、覆盖范围以及最近一次完整回归的结果。测试脚本放在 `tools/` 目录，后端测试通过 Node 直接调用 Worker 模块，浏览器测试使用 Puppeteer 驱动本机 Chrome / Edge。
 
-最近一次完整回归：2026-12-05，环境为 Cloudflare Workers 线上部署、Node.js 24、无头 Chrome、Windows 11。后续改动（登录入口调整、全屏播放页操作栏、移动端抽屉、触摸滚动、频谱条移除等）另外在无头 Edge 中做过针对性的界面回归。
+最近一次完整回归：2026-12-05，环境为 Cloudflare Workers 线上部署、Node.js 24、无头 Chrome、Windows 11。后续改动（登录入口调整、全屏播放页操作栏、移动端抽屉、触摸滚动、频谱条移除、音频转码工具等）另外在无头 Edge 中做过针对性的界面回归。
 
 测试使用临时账号 Cookie，仓库和线上默认部署都不包含任何人的 Cookie。
 
@@ -82,9 +82,19 @@
 | 个人中心 | 昵称、等级、听歌数、编辑资料弹窗 |
 | 路由巡检 | 24 条页面路由均返回内容，无报错 |
 
+## 音频转码工具回归
+
+2026-12-17 在无头 Edge 中通过本地构建代理线上 API 验证了 `#/convert` 页面：
+
+- WAV 输出：同时选择 1 个 WAV 文件和 1 个真实 MP3 文件批量转换，目标 48000 Hz / 24-bit PCM 时下载文件均为 `RIFF/WAVE`、PCM 格式 1、双声道、48000 Hz、24-bit，数据长度与源文件时长一致。
+- MP3 / FLAC / OGG 输出：分别用 192 kbps CBR、24-bit FLAC 和 Vorbis 质量 6 转换成功；下载文件头分别为 MP3 帧同步、`fLaC` 和 `OggS`，批量队列中同一编码器可连续复用。
+- 编码器单独校验了 16-bit PCM、24-bit PCM 和 32-bit Float 的头部字段，`fact` 块长度、块对齐和 data 长度均正确。
+- 转换期间 `HTMLMediaElement.play()` 调用次数为 0，普通 `AudioContext` 创建次数为 0，播放器 `audio` 保持暂停，页面只存在原有的一个 `<audio>` 元素。
+- 页面控制台没有异常，文件列表、进度、下载按钮和清空操作正常。
+
 ## 页面路由巡检
 
-`tools/sweep.mjs` 会依次打开主要页面并检查是否渲染出内容，慢接口会等待 6–7 秒。最近一次巡检中以下页面均正常：`home`、`discover`、`daily`、`toplist`、`search`、`playlist`、`artist`、`album`、`mv`、`liked`、`recent`、`favorites`、`queue`、`cloud`、`profile`、`user`、`settings`、`fm`、`heart`、`api`、`parse`。
+`tools/sweep.mjs` 会依次打开主要页面并检查是否渲染出内容，慢接口会等待 6–7 秒。最近一次巡检中以下页面均正常：`home`、`discover`、`daily`、`toplist`、`search`、`playlist`、`artist`、`album`、`mv`、`liked`、`recent`、`favorites`、`queue`、`cloud`、`profile`、`user`、`settings`、`fm`、`heart`、`api`、`parse`、`convert`。
 
 ## 已知边界
 

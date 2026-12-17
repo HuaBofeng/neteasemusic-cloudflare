@@ -60,6 +60,13 @@
 - 歌单解析按当前音质批量处理当前页，可继续加载下一页；也可以勾选歌曲批量下载，单次最多 300 首。
 - 音频下载通过 302 跳转到网易云 CDN 直链，Worker 不转发音频流。
 
+### 音频转码
+
+- 内置本地音频转码工具，支持单曲和批量转换；输入支持浏览器可解码的 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS 等格式。
+- 输出可选 **WAV、MP3、FLAC、OGG（Vorbis）**，并按格式提供采样率、位深、MP3 码率或 OGG 质量选项。
+- 使用 OfflineAudioContext 离线解码和随项目部署的本地 WASM 编码器，不上传文件、不会播放声音，也不访问外部 CDN。
+- 转换完成后可以按文件单独下载或批量下载；批量队列允许不同文件使用不同输出格式。
+
 ### 社交与账号
 
 - 歌曲、歌单、专辑和 MV 评论，支持分页和发表评论。
@@ -86,6 +93,7 @@
 | 全屏播放 | ![全屏播放](docs/now-playing.png) |
 | 音质解析 | ![音质解析](docs/parse-result.png) |
 | 下载音质 | ![下载音质](docs/download.png) |
+| 音频转码 | ![音频转码](docs/converter.png) |
 | 音乐云盘 | ![音乐云盘](docs/cloud.png) |
 | API 控制台 | ![API 控制台](docs/api.png) |
 | 私人漫游 | ![私人漫游](docs/fm.png) |
@@ -101,10 +109,13 @@
   │
   ├── Cloudflare Workers Static Assets
   │     index.html
-  │     assets/app.bundle.min.css
-  │     assets/app.bundle.min.js
-  │     assets/now-playing.js
-  │
+│     assets/app.bundle.min.css
+│     assets/app.bundle.min.js
+│     assets/now-playing.js
+│     assets/converter.js
+│     assets/audio/*.js / *.wasm
+│     assets/flac/*
+│
   └── Worker /api/*
         │
         ├── Session Cookie（HttpOnly）
@@ -122,6 +133,7 @@
 - 解析结果里的音频地址只在有限时间内有效，每次播放或下载都重新获取；下载接口只做 302 跳转。
 - 播放状态保存在 `localStorage`，刷新或重新打开页面后恢复，但不会自动播放，避免绕过浏览器自动播放策略。
 - 浏览器实际加载的是合并压缩后的 `app.bundle.min.js` 和 `app.bundle.min.css`。全屏播放页的扩展操作放在独立的 `now-playing.js` 中，体积很小，方便单独维护。
+- 音频转码页由独立的 `converter.js` 提供页面模板、离线解码和编码调度：WAV 直接写 PCM，MP3 / OGG 使用 `wasm-media-encoders`，FLAC 使用 `@audio/encode-flac`（libflacjs）。所有转换都在浏览器本地完成，不占用 Worker 请求。
 
 ## 部署
 
@@ -243,6 +255,9 @@ shengyu-cloudflare/
 │       ├── redesign.css       # 视觉重构与响应式源码
 │       ├── qrcode.js          # 本地二维码生成
 │       ├── now-playing.js     # 全屏播放页扩展操作
+│       ├── converter.js       # 本地音频转 WAV 工具
+│       ├── audio/             # wasm-media-encoders（MP3 / OGG）及 wasm
+│       ├── flac/              # @audio/encode-flac 与 libflacjs 资源
 │       ├── app.bundle.min.js  # 浏览器实际加载的 JS
 │       ├── app.bundle.min.css # 浏览器实际加载的 CSS
 │       └── favicon.svg / icon-192.png / icon-512.png

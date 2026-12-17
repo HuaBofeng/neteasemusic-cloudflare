@@ -1,10 +1,17 @@
-const CACHE = "shengyu-v19";
+const CACHE = "shengyu-v21";
 const SHELL = [
   "/",
   "/index.html",
   "/assets/app.bundle.min.js",
   "/assets/app.bundle.min.css",
   "/assets/now-playing.js",
+  "/assets/converter.js",
+  "/assets/audio/wasm-media-encoder.min.js",
+  "/assets/audio/mp3.wasm",
+  "/assets/audio/ogg.wasm",
+  "/assets/flac/flac-encode.js",
+  "/assets/flac/meta.js",
+  "/assets/flac/src/libflac.wasm.js",
   "/assets/favicon.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
