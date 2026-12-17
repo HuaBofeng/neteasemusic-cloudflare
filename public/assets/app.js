@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.8.0";
+  const APP_VERSION = "2.8.2";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -1369,7 +1369,7 @@
       <img src="${esc(imgUrl(song.cover, 100))}" alt="" />
       <div><strong>${esc(song.name)}</strong><span>${esc(song.artistText)} · ${esc(song.album || "未知专辑")}</span>
       <small>最高音质 ${tag?.text || "未知"} · ${song.badges?.vip ? "VIP 歌曲" : song.badges?.paid ? "付费歌曲" : "免费歌曲"}</small></div>`;
-    const levels = ["jymaster", "hires", "lossless", "exhigh", "higher", "standard"];
+    const levels = ["jymaster", "hires", "lossless", "sky", "jyeffect", "exhigh", "higher", "standard"];
     options.innerHTML = levels
       .map((level) => {
         const info = QUALITY[level];
@@ -1387,9 +1387,45 @@
     openAppModal("qualitySheet");
   }
 
-  function downloadFilename(song, level) {
-    const label = QUALITY[level]?.label || level || "音频";
-    return `${song?.name || "音频"} - ${song?.artistText || "未知歌手"} [${label}].mp3`
+  function audioExtension(type, url) {
+    const map = {
+      mpeg: "mp3",
+      "audio/mpeg": "mp3",
+      mp3: "mp3",
+      flac: "flac",
+      m4a: "m4a",
+      mp4: "m4a",
+      aac: "aac",
+      ogg: "ogg",
+      opus: "opus",
+      webm: "webm",
+      wav: "wav",
+      wave: "wav",
+      ape: "ape"
+    };
+    const normalized = String(type || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^\./, "");
+    if (normalized) {
+      const mapped = map[normalized] || (/^[a-z0-9]{2,5}$/.test(normalized) ? normalized : "");
+      if (mapped) return mapped;
+    }
+    if (url) {
+      try {
+        const match = new URL(url, location.href).pathname.match(/\.([a-z0-9]{2,5})$/i);
+        if (match) return match[1].toLowerCase();
+      } catch {
+        /* ignore */
+      }
+    }
+    return "mp3";
+  }
+
+  function downloadFilename(song, level, audioType = "", url = "", actualLabel = "") {
+    const label = actualLabel || QUALITY[level]?.label || level || "音频";
+    const ext = audioExtension(audioType, url);
+    return `${song?.name || "音频"} - ${song?.artistText || "未知歌手"} [${label}].${ext}`
       .replace(/[\\/:*?"<>|\r\n]/g, "_")
       .replace(/\s+/g, " ")
       .trim();
@@ -1418,7 +1454,7 @@
     if (!data?.audio?.url) {
       throw new Error(data?.audioError || "网易云没有返回可用直链");
     }
-    return data.audio.url;
+    return data.audio;
   }
 
   async function runQualityAction(button) {
@@ -1429,9 +1465,12 @@
     if (mode === "download") {
       button.disabled = true;
       try {
-        const url = await resolveDirectAudio(song.id, level);
+        const audio = await resolveDirectAudio(song.id, level);
         showToast("正在下载网易音频…");
-        await saveDirectAudio(url, downloadFilename(song, level));
+        await saveDirectAudio(
+          audio.url,
+          downloadFilename(song, level, audio.type, audio.url, audio.actualLabel)
+        );
         showToast("下载已开始");
       } catch (error) {
         showToast(error?.message || "直链下载失败");
@@ -1447,6 +1486,8 @@
       if (!list.length) return;
       showToast(`正在解析 ${list.length} 首网易直链…`);
       const urls = new Map();
+      const types = new Map();
+      const labels = new Map();
       try {
         for (let offset = 0; offset < list.length; offset += 30) {
           const chunk = list.slice(offset, offset + 30);
@@ -1458,7 +1499,12 @@
             }
           );
           for (const item of data.items || []) {
-            if (item.url) urls.set(String(item.id), item.url);
+            if (item.url) {
+              const id = String(item.id);
+              urls.set(id, item.url);
+              types.set(id, item.type || "");
+              labels.set(id, item.actualLabel || "");
+            }
           }
         }
       } catch {
@@ -1467,8 +1513,13 @@
       if (!urls.size) {
         for (const item of list) {
           try {
-            const url = await resolveDirectAudio(item.id, level);
-            if (url) urls.set(String(item.id), url);
+            const audio = await resolveDirectAudio(item.id, level);
+            if (audio?.url) {
+              const id = String(item.id);
+              urls.set(id, audio.url);
+              types.set(id, audio.type || "");
+              labels.set(id, audio.actualLabel || "");
+            }
           } catch {
             /* skip failed item */
           }
@@ -1484,9 +1535,10 @@
       for (const [index, item] of ready.entries()) {
         try {
           showToast(`正在下载 ${index + 1}/${ready.length}：${item.name || item.id}`);
+          const id = String(item.id);
           await saveDirectAudio(
-            urls.get(String(item.id)),
-            downloadFilename(item, level)
+            urls.get(id),
+            downloadFilename(item, level, types.get(id), urls.get(id), labels.get(id))
           );
           saved += 1;
         } catch {
@@ -2179,7 +2231,10 @@
         try {
           const data = await api(`/api/cloud/url?id=${encodeURIComponent(id)}`);
           const song = state.cloudSongs.find((item) => String(item.id) === String(id));
-          await saveDirectAudio(data.url, downloadFilename(song, "exhigh"));
+          await saveDirectAudio(
+            data.url,
+            downloadFilename(song, "exhigh", data.type || "", data.url)
+          );
           showToast("云盘歌曲下载已开始");
         } catch (error) {
           showToast(error?.message || "云盘直链解析失败");
@@ -4042,9 +4097,10 @@
       for (const [index, song] of ready.entries()) {
         try {
           showToast(`正在下载 ${index + 1}/${ready.length}：${song.name}`);
+          const quality = song.parsedQuality;
           await saveDirectAudio(
-            song.parsedQuality.url,
-            downloadFilename(song, level)
+            quality.url,
+            downloadFilename(song, level, quality.type, quality.url, quality.actualLabel)
           );
           saved += 1;
         } catch {
