@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.8.2";
+  const APP_VERSION = "2.9.0";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -893,7 +893,8 @@
       q: query.get("q") || "",
       type: Number(query.get("type") || 1),
       tab: query.get("tab") || "",
-      auto: query.get("auto") || ""
+      auto: query.get("auto") || "",
+      download: query.get("download") || ""
     };
   }
 
@@ -991,7 +992,7 @@
           state.parseAutoKey = `${state.parseTab}:${routeInfo.id}`;
           setTimeout(() => {
             if (state.parseTab === "playlist") runParsePlaylist();
-            else runParseSong();
+            else runParseSong(routeInfo.download === "1");
           }, 80);
         }
       } else if (routeInfo.name === "search") {
@@ -2054,6 +2055,12 @@
     const parseSongButton = event.target.closest("[data-parse-song]");
     if (parseSongButton) {
       runParseSong();
+      return;
+    }
+
+    const parseDownloadAllLinks = event.target.closest("[data-parse-download-all-links]");
+    if (parseDownloadAllLinks) {
+      downloadAllParseLinks(parseDownloadAllLinks);
       return;
     }
 
@@ -3771,6 +3778,9 @@
   function renderParseSongResult(data) {
     const song = data.song || {};
     const tag = LEVEL_TAG[song.maxLevel];
+    const linkCount = new Set(
+      (data.items || []).filter((item) => item.url).map((item) => item.url)
+    ).size;
     return `
       <div class="parse-result">
         <div class="parse-song-head">
@@ -3786,6 +3796,7 @@
             </div>
           </div>
           <div class="parse-actions">
+            <button class="primary-button" data-parse-download-all-links type="button">${icon("download")}下载全部链接${linkCount ? `（${linkCount}）` : ""}</button>
             <button class="ghost-button" data-play-parsed type="button">${icon("play")}播放</button>
           </div>
         </div>
@@ -3968,7 +3979,7 @@
     state.parseSongInput = String(id);
     state.parseSongResult = null;
     state.parseAutoKey = "";
-    navigate(`parse?tab=single&id=${encodeURIComponent(id)}&auto=1`);
+    navigate(`parse?tab=single&id=${encodeURIComponent(id)}&auto=1&download=1`);
   }
 
   function openPlaylistParse(id) {
@@ -3981,7 +3992,55 @@
     navigate(`parse?tab=playlist&id=${encodeURIComponent(id)}&auto=1`);
   }
 
-  async function runParseSong() {
+  async function downloadAllParseLinks(button = null) {
+    if (state.parseAllDownloading) return;
+    const song = state.parseSongResult?.song;
+    const items = state.parseSongResult?.items || [];
+    if (!song) {
+      showToast("请先解析歌曲");
+      return;
+    }
+    const seen = new Set();
+    const ready = [];
+    for (const item of items) {
+      if (!item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      ready.push(item);
+    }
+    if (!ready.length) {
+      showToast("没有可下载的链接");
+      return;
+    }
+    state.parseAllDownloading = true;
+    const original = button?.innerHTML || "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在下载全部…";
+    }
+    showToast(`正在同时下载全部 ${ready.length} 个音频链接…`);
+    const results = await Promise.allSettled(
+      ready.map((item) =>
+        saveDirectAudio(
+          item.url,
+          downloadFilename(song, item.key, item.type, item.url, item.actualLabel)
+        )
+      )
+    );
+    const saved = results.filter((result) => result.status === "fulfilled").length;
+    const failed = results.length - saved;
+    state.parseAllDownloading = false;
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = original || `${icon("download")}下载全部链接`;
+    }
+    showToast(
+      failed
+        ? `下载完成：成功 ${saved} 个，失败 ${failed} 个`
+        : `下载完成：共 ${saved} 个链接`
+    );
+  }
+
+  async function runParseSong(autoDownload = false) {
     const input = $("parseSongInput");
     const container = $("parseSingleResult");
     const button = document.querySelector("[data-parse-song]");
@@ -4006,6 +4065,9 @@
       const data = await api(`/api/parse/song?id=${encodeURIComponent(id)}`);
       state.parseSongResult = data;
       if (container) container.innerHTML = renderParseSongResult(data);
+      if (autoDownload) {
+        downloadAllParseLinks(container?.querySelector("[data-parse-download-all-links]"));
+      }
     } catch (error) {
       if (container) {
         container.innerHTML = `<div class="parse-error">${esc(error?.message || "解析失败，请稍后重试")}</div>`;

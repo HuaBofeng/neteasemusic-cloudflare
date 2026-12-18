@@ -136,7 +136,7 @@ Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链
 | `#/settings` | 设置 |
 | `#/fm` | 私人漫游 |
 | `#/heart` | 心动模式 |
-| `#/parse?tab=single|playlist&id=&auto=1` | 音质解析 |
+| `#/parse?tab=single|playlist&id=&auto=1` | 音质解析；单曲一键解析会自动附带 `download=1`，解析完成后触发全部链接下载 |
 | `#/api` | API 控制台 |
 | `#/convert` | 音频转码（本地转 WAV） |
 
