@@ -80,7 +80,7 @@ GET /api/download?id=&level=
   → 302 Location: 网易云 CDN 直链
 ```
 
-Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链由网易云 CDN 签发，通常 20 分钟左右失效；前端在每次播放或下载前重新获取，不要把地址长期缓存。跨域音频链接的 `download` 属性可能被浏览器忽略，可以提示用户右键另存。
+Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链由网易云 CDN 签发，通常 20 分钟左右失效；前端在每次播放或下载前重新获取，不要把地址长期缓存。前端下载时直接创建指向 CDN 的链接交给浏览器处理，不再先 fetch 成 Blob 再转存；跨域音频链接的 `download` 属性可能被浏览器忽略，浏览器会按自身策略下载或在新标签页打开音频。
 
 ## 数据归一化
 
@@ -136,7 +136,7 @@ Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链
 | `#/settings` | 设置 |
 | `#/fm` | 私人漫游 |
 | `#/heart` | 心动模式 |
-| `#/parse?tab=single|playlist&id=&auto=1` | 音质解析；单曲一键解析会自动附带 `download=1`，解析完成后触发全部链接下载 |
+| `#/parse?tab=single|playlist&id=&auto=1` | 音质解析；单曲 / 歌单的一键解析会自动附带 `download=1`，解析完成后触发全部链接下载（歌单最多 300 首、4 个并发任务） |
 | `#/api` | API 控制台 |
 | `#/convert` | 音频转码（本地转 WAV） |
 
