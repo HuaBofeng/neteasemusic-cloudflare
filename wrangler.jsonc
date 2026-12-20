@@ -3,6 +3,9 @@
   "name": "shengyu-cloudflare",
   "main": "src/worker.js",
   "compatibility_date": "2025-06-01",
+  "vars": {
+    "NETEASE_API_BASE": "https://musicapi.huabofeng.eu.org"
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"

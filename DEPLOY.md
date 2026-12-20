@@ -1,6 +1,6 @@
 # 部署指南
 
-声屿由一个 Cloudflare Worker 和一组 Workers Static Assets 组成，不需要数据库，也不要求单独部署 NeteaseCloudMusicApi Enhanced。没有配置 `NETEASE_API_BASE` 时，Worker 会直接请求网易云接口；配置后则可以把数据请求交给 API Enhanced 处理。
+声屿由一个 Cloudflare Worker 和一组 Workers Static Assets 组成，不需要数据库。默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced 实例，也可以通过 `NETEASE_API_BASE` 换成自己的 API Enhanced 地址，或者在页面设置里切换为网易云直连。
 
 部署前准备：
 
@@ -59,7 +59,7 @@ pnpm install --frozen-lockfile
 
 | 名称 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `NETEASE_API_BASE` | Variable | 否 | API Enhanced 地址，例如 `https://163.interface.focalors.ltd`；不填时走网易云直连 |
+| `NETEASE_API_BASE` | Variable | 否 | API Enhanced 地址；默认 `https://musicapi.huabofeng.eu.org` |
 | `NCM_COOKIE` | Secret | 否 | 预置账号 Cookie，仅建议私有部署使用 |
 | `ACCESS_PASSWORD` | Secret | 否 | 设置后整站启用 HTTP Basic 认证 |
 

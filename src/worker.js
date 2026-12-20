@@ -44,6 +44,11 @@ const SOURCE_COOKIE = "sy_cf_source";
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
 const SOURCE_MAX_AGE = 365 * 24 * 60 * 60;
 const APP_NAME = "shengyu-cloudflare";
+const DEFAULT_API_BASE = "https://musicapi.huabofeng.eu.org";
+
+function getDefaultApiBase(env) {
+  return String(env?.NETEASE_API_BASE || DEFAULT_API_BASE).trim();
+}
 
 class HttpError extends Error {
   constructor(message, status = 500, code = "ERROR") {
@@ -101,7 +106,7 @@ async function handleDataSource(env, request) {
       ok: true,
       mode: source.mode,
       apiBase: source.apiBase,
-      defaultApiBase: env?.NETEASE_API_BASE || ""
+      defaultApiBase: getDefaultApiBase(env)
     });
   }
   ensureMethod(request, "POST");
@@ -114,7 +119,7 @@ async function handleDataSource(env, request) {
           mode: query.get("mode") || "",
           apiBase: query.get("apiBase") || ""
         };
-  const source = normalizeDataSource(payload, env?.NETEASE_API_BASE || "");
+  const source = normalizeDataSource(payload, getDefaultApiBase(env));
   return json(
     { ok: true, mode: source.mode, apiBase: source.apiBase },
     200,
@@ -252,7 +257,7 @@ function normalizeDataSource(value = {}, fallbackBase = "") {
 function readDataSource(request, env) {
   const cookies = parseCookies(request.headers.get("Cookie"));
   const encoded = cookies[SOURCE_COOKIE];
-  const fallbackBase = String(env?.NETEASE_API_BASE || "").trim();
+  const fallbackBase = getDefaultApiBase(env);
   if (encoded) {
     try {
       const parsed = JSON.parse(decodeBase64Url(encoded));
@@ -2624,10 +2629,11 @@ async function route(request, env) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
   if (path === "/api/health") {
+    const source = readDataSource(request, env);
     return json({
       ok: true,
       service: APP_NAME,
-      mode: "direct",
+      mode: source.mode,
       apiConfigured: true,
       hasDefaultCookie: hasMusicU(cleanNeteaseCookie(env?.NCM_COOKIE)),
       time: new Date().toISOString()

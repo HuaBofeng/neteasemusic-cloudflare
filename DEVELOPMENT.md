@@ -55,7 +55,7 @@ GET /api/*       → Worker route()
 4. 根据 `NETEASE_API_BASE` 和 `DATA_SOURCE` 选择请求 API Enhanced 或直连网易云；
 5. 解析 JSON 后返回原始结构，业务层再按需要归一化。
 
-数据源的选择顺序大致是：请求 Cookie 中保存的用户选择 → 环境变量 `NETEASE_API_BASE` → 网易云直连。云盘上传等少数 API Enhanced 未提供的接口会单独走直连，修改这部分时注意不要只看 `ncmRequest` 的默认分支。
+数据源的选择顺序大致是：请求 Cookie 中保存的用户选择 → 环境变量 `NETEASE_API_BASE` → 默认 `https://musicapi.huabofeng.eu.org`。云盘上传等少数 API Enhanced 未提供的接口会单独走直连，修改这部分时注意不要只看 `ncmRequest` 的默认分支。
 
 ### Session
 
@@ -80,7 +80,7 @@ GET /api/download?id=&level=
   → 302 Location: 网易云 CDN 直链
 ```
 
-Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链由网易云 CDN 签发，通常 20 分钟左右失效；前端在每次播放或下载前重新获取，不要把地址长期缓存。前端下载时直接创建指向 CDN 的链接交给浏览器处理，不再先 fetch 成 Blob 再转存；跨域音频链接的 `download` 属性可能被浏览器忽略，浏览器会按自身策略下载或在新标签页打开音频。
+Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链由网易云 CDN 签发，通常 20 分钟左右失效；前端在每次播放或下载前重新获取，不要把地址长期缓存。跨域音频链接的 `download` 属性可能被浏览器忽略，可以提示用户右键另存。
 
 ## 数据归一化
 
@@ -136,7 +136,7 @@ Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链
 | `#/settings` | 设置 |
 | `#/fm` | 私人漫游 |
 | `#/heart` | 心动模式 |
-| `#/parse?tab=single|playlist&id=&auto=1` | 音质解析；单曲 / 歌单的一键解析会自动附带 `download=1`，解析完成后触发全部链接下载（歌单最多 300 首、4 个并发任务） |
+| `#/parse?tab=single|playlist&id=&auto=1` | 音质解析；单曲一键解析会自动附带 `download=1`，解析完成后触发全部链接下载 |
 | `#/api` | API 控制台 |
 | `#/convert` | 音频转码（本地转 WAV） |
 

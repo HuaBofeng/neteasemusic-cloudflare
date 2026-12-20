@@ -2,7 +2,8 @@
 /**
  * 声屿 · NetEase transport
  *
- * 默认请求 NETEASE_API_BASE（NeteaseCloudMusicApi Enhanced）。
+ * 默认请求 NETEASE_API_BASE（NeteaseCloudMusicApi Enhanced），
+ * 未配置时使用 https://musicapi.huabofeng.eu.org。
  * 未配置时回退到 music.163.com / interface.music.163.com 直连。
  * 登录态由 Worker 的 HttpOnly Session Cookie 或环境变量 NCM_COOKIE 提供。
  */
@@ -174,7 +175,9 @@ let NCM_MODE = "api";
 
 export function configureNcm(env = {}) {
   const configuredBase = String(
-    env?.NETEASE_API_BASE || env?.NCM_API_BASE || ""
+    env?.NETEASE_API_BASE ||
+      env?.NCM_API_BASE ||
+      "https://musicapi.huabofeng.eu.org"
   ).replace(/\/+$/, "");
   NCM_MODE = env?.DATA_SOURCE === "direct" || !configuredBase ? "direct" : "api";
   NCM_API_BASE = NCM_MODE === "api" ? configuredBase : "";

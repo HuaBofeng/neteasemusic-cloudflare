@@ -1,6 +1,6 @@
 # 声屿 · 网易云音乐网页客户端
 
-声屿是一个可以部署在 Cloudflare Workers 上的网易云音乐网页客户端。Worker 同时提供接口适配和静态页面，前端不依赖框架，也没有单独的构建服务；不配置外部 API 时可以直接走网易云官方接口。
+声屿是一个可以部署在 Cloudflare Workers 上的网易云音乐网页客户端。Worker 同时提供接口适配和静态页面，前端不依赖框架，也没有单独的构建服务；默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced，也可以在设置里切换为网易云官方直连。
 
 - 在线体验：<https://music.blueni.dpdns.org>
 - 备用地址：<https://music.blue-ni.eu.cc> · <https://shengyu-cloudflare.hua-lanni.workers.dev>
@@ -59,8 +59,7 @@
 - 单曲解析会同时查询全部档位，并显示实际码率、格式、采样率、文件大小以及试听 / 回落 / 不可用状态。
 - 单曲解析结果提供「下载全部链接」按钮，会按唯一 URL 并发下载全部可用音质；点击歌曲行或播放器菜单的「一键解析」后，解析完成会自动同时下载所有可用链接。
 - 歌单解析按当前音质批量处理当前页，可继续加载下一页；也可以勾选歌曲批量下载，单次最多 300 首。
-- 歌单页的「一键解析歌单」会在解析完成后自动下载全部可用链接，超过 300 首时只处理前 300 首；下载最多同时进行 4 个任务。
-- 音频下载通过 302 跳转到网易云 CDN 直链，Worker 不转发音频流；前端下载也直接把链接交给浏览器，不在页面内先 fetch 完整文件再转存。
+- 音频下载通过 302 跳转到网易云 CDN 直链，Worker 不转发音频流。
 
 ### 音频转码
 
@@ -124,12 +123,12 @@
         ├── src/ncm.js —— 请求适配、Cookie 补全、数据归一化
         └── NETEASE_API_BASE（NeteaseCloudMusicApi Enhanced）
               │
-              └── 未配置时：网易云直连
+└── 默认：https://musicapi.huabofeng.eu.org
 ```
 
 几点实现上的取舍：
 
-- Worker 负责会话、静态资源和业务接口，不需要数据库。`NETEASE_API_BASE` 配置后可以走 API Enhanced，不配置时直接请求网易云；用户也可以在设置页临时切换。
+- Worker 负责会话、静态资源和业务接口，不需要数据库。默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced，`NETEASE_API_BASE` 可以覆盖默认地址；用户也可以在设置页切换为网易云直连或自定义 API 地址。
 - 网易云 Cookie 会编码后写入 `sy_cf_session`，属性为 HttpOnly、SameSite=Lax，HTTPS 下带 Secure。默认部署不会预置账号 Cookie。
 - 歌单分页通过 `trackIds` 和分批歌曲详情实现，不依赖 `/playlist/track/all` 的 1000 首上限。
 - 解析结果里的音频地址只在有限时间内有效，每次播放或下载都重新获取；下载接口只做 302 跳转。
@@ -183,7 +182,7 @@ curl https://你的域名/api/health
 
 | 配置 | 位置 | 必填 | 用途 |
 | --- | --- | --- | --- |
-| `NETEASE_API_BASE` | Worker Variables | 否 | API Enhanced 地址；不填时默认直连网易云 |
+| `NETEASE_API_BASE` | Worker Variables | 否 | API Enhanced 地址；默认 `https://musicapi.huabofeng.eu.org` |
 | `NCM_COOKIE` | Worker Secrets | 否 | 私有部署时预置账号 Cookie；公开站点建议留空 |
 | `ACCESS_PASSWORD` | Worker Secrets | 否 | 整站 HTTP Basic 访问密码 |
 
@@ -199,8 +198,8 @@ Windows 下可用 `Copy-Item .dev.vars.example .dev.vars`。`.dev.vars` 已加�
 
 数据源的行为如下：
 
-- 未设置 `NETEASE_API_BASE`：默认使用网易云直连。
-- 设置了 `NETEASE_API_BASE`：默认使用 API Enhanced。
+- 未设置 `NETEASE_API_BASE`：默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced。
+- 设置了 `NETEASE_API_BASE`：使用配置的 API Enhanced 地址。
 - 登录后可以在「设置 → 数据源」中切换，也可以填写自己的 API 地址；这个选择保存在当前浏览器的 Cookie 中。
 
 ## 登录与账号

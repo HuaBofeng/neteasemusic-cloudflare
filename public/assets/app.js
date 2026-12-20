@@ -108,8 +108,8 @@
     sleepTimerId: 0,
     sleepMinutes: 0,
     theme: readPref("sy-theme", "dark"),
-    dataSource: readPref("sy-data-source", "direct"),
-    apiBase: readPref("sy-api-base", ""),
+    dataSource: readPref("sy-data-source", "api"),
+    apiBase: readPref("sy-api-base", "https://musicapi.huabofeng.eu.org"),
     adaptiveColor: readPref("sy-adaptive-color", "1") !== "0",
     fadeEnabled: readPref("sy-fade", "1") !== "0",
     favoritesTab: "playlists",
@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.10.1";
+  const APP_VERSION = "2.9.1";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -991,7 +991,7 @@
         ) {
           state.parseAutoKey = `${state.parseTab}:${routeInfo.id}`;
           setTimeout(() => {
-            if (state.parseTab === "playlist") runParsePlaylist(routeInfo.download === "1");
+            if (state.parseTab === "playlist") runParsePlaylist();
             else runParseSong(routeInfo.download === "1");
           }, 80);
         }
@@ -1433,17 +1433,19 @@
   }
 
   async function saveDirectAudio(url, filename) {
-    if (!url) throw new Error("缺少下载链接");
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`);
+    const blob = await response.blob();
+    if (blob.size < 1024) throw new Error("音频文件为空");
+    const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url;
-    a.download = filename || "";
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    a.href = objectUrl;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    return true;
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    return blob.size;
   }
 
   async function resolveDirectAudio(songId, level) {
@@ -3508,7 +3510,7 @@
             </div>
             <div class="setting-row source-base-row">
               <span>API 地址</span>
-              <input id="settingsApiBase" type="url" value="${esc(state.apiBase)}" placeholder="https://163.interface.focalors.ltd" ${state.dataSource === "direct" ? "disabled" : ""} />
+          <input id="settingsApiBase" type="url" value="${esc(state.apiBase)}" placeholder="https://musicapi.huabofeng.eu.org" ${state.dataSource === "direct" ? "disabled" : ""} />
             </div>
             <div class="setting-row">
               <span>${state.dataSource === "api" ? "当前使用 API Enhanced" : "当前使用网易云直连"}</span>
@@ -3987,7 +3989,7 @@
     state.parsePlaylistResult = null;
     state.parseTrackCache.clear();
     state.parseAutoKey = "";
-    navigate(`parse?tab=playlist&id=${encodeURIComponent(id)}&auto=1&download=1`);
+    navigate(`parse?tab=playlist&id=${encodeURIComponent(id)}&auto=1`);
   }
 
   async function downloadAllParseLinks(button = null) {
@@ -4078,7 +4080,7 @@
     }
   }
 
-  async function runParsePlaylist(autoDownload = false) {
+  async function runParsePlaylist() {
     const input = $("parsePlaylistInput");
     const container = $("parsePlaylistResult");
     const button = document.querySelector("[data-parse-playlist]");
@@ -4109,9 +4111,6 @@
       state.parseTrackCache.clear();
       state.parseSelected.clear();
       if (container) container.innerHTML = renderParsePlaylistResult(data);
-      if (autoDownload) {
-        downloadAllPlaylistSongs(container?.querySelector("[data-parse-download-all]"));
-      }
     } catch (error) {
       if (container) {
         container.innerHTML = `<div class="parse-error">${esc(error?.message || "歌单解析失败，请稍后重试")}</div>`;
@@ -4138,52 +4137,38 @@
       button.disabled = true;
       button.textContent = "正在解析全部…";
     }
-    showToast(
-      total > 300
-        ? "歌单超过 300 首，本次解析并下载前 300 首…"
-        : `正在解析全部 ${total || "所有"} 首歌…`
-    );
+    showToast(`正在解析全部 ${total || "所有"} 首歌…`);
     try {
       const data = await api(
         `/api/parse/playlist?id=${encodeURIComponent(playlistId)}&limit=300&offset=0&level=${encodeURIComponent(level)}`
       );
-      const songs = (data.songs || []).slice(0, 300);
+      const songs = data.songs || [];
       state.parsePlaylistResult = data;
       state.parsePlaylistOffset = songs.length;
       state.parsePlaylistHasMore = Boolean(data.hasMore);
       state.parseSelected.clear();
       const container = $("parsePlaylistResult");
       if (container) container.innerHTML = renderParsePlaylistResult(data);
-      const ready = songs.filter((song) => song.parsedQuality?.url).slice(0, 300);
+      const ready = songs.filter((song) => song.parsedQuality?.url);
       if (!ready.length) {
         showToast("没有解析到可下载的歌曲");
         return;
       }
       let saved = 0;
       let failed = 0;
-      let cursor = 0;
-      const worker = async () => {
-        while (true) {
-          const index = cursor;
-          cursor += 1;
-          if (index >= ready.length) return;
-          const song = ready[index];
-          try {
-            showToast(`正在下载 ${index + 1}/${ready.length}：${song.name}`);
-            const quality = song.parsedQuality;
-            await saveDirectAudio(
-              quality.url,
-              downloadFilename(song, level, quality.type, quality.url, quality.actualLabel)
-            );
-            saved += 1;
-          } catch {
-            failed += 1;
-          }
+      for (const [index, song] of ready.entries()) {
+        try {
+          showToast(`正在下载 ${index + 1}/${ready.length}：${song.name}`);
+          const quality = song.parsedQuality;
+          await saveDirectAudio(
+            quality.url,
+            downloadFilename(song, level, quality.type, quality.url, quality.actualLabel)
+          );
+          saved += 1;
+        } catch {
+          failed += 1;
         }
-      };
-      await Promise.all(
-        Array.from({ length: Math.min(4, ready.length) }, () => worker())
-      );
+      }
       showToast(
         failed
           ? `全部下载完成：成功 ${saved} 首，失败 ${failed} 首`
