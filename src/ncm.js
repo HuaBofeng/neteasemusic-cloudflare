@@ -452,7 +452,18 @@ export async function ncmRequest(path, params = {}, opts = {}) {
           redirect: "follow",
           signal: controller.signal
         });
-        return await parseJsonResponse(response);
+        const data = await parseJsonResponse(response);
+        const code = typeof data?.code === "number" ? data.code : null;
+        const qrPollCodes = [800, 801, 802, 803];
+        if (code !== null && code !== 200 && !qrPollCodes.includes(code)) {
+          lastError = new NcmError(
+            data?.message || data?.msg || `API Enhanced 返回异常（${code}）`,
+            502,
+            "NCM_API_ERROR"
+          );
+        } else {
+          return data;
+        }
       } catch (error) {
         lastError =
           error?.name === "AbortError"

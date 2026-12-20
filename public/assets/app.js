@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.9.2";
+  const APP_VERSION = "2.9.5";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -893,8 +893,7 @@
       q: query.get("q") || "",
       type: Number(query.get("type") || 1),
       tab: query.get("tab") || "",
-      auto: query.get("auto") || "",
-      download: query.get("download") || ""
+      auto: query.get("auto") || ""
     };
   }
 
@@ -992,7 +991,7 @@
           state.parseAutoKey = `${state.parseTab}:${routeInfo.id}`;
           setTimeout(() => {
             if (state.parseTab === "playlist") runParsePlaylist();
-            else runParseSong(routeInfo.download === "1");
+            else runParseSong();
           }, 80);
         }
       } else if (routeInfo.name === "search") {
@@ -1448,6 +1447,33 @@
     }
   }
 
+  async function resolveDownloadName(filename) {
+    const directory = state.downloadDirectory;
+    const used = state.usedDownloadNames || (state.usedDownloadNames = new Set());
+    let name = filename;
+    let index = 2;
+    while (true) {
+      if (!used.has(name)) {
+        let exists = false;
+        try {
+          await directory.getFileHandle(name);
+          exists = true;
+        } catch {
+          /* file does not exist */
+        }
+        if (!used.has(name) && !exists) {
+          used.add(name);
+          return name;
+        }
+      }
+      const dot = filename.lastIndexOf(".");
+      name = dot > 0
+        ? `${filename.slice(0, dot)} (${index})${filename.slice(dot)}`
+        : `${filename} (${index})`;
+      index += 1;
+    }
+  }
+
   async function saveDirectAudio(url, filename) {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`);
@@ -1456,7 +1482,8 @@
     if (state.downloadDirectory) {
       let writable = null;
       try {
-        const fileHandle = await state.downloadDirectory.getFileHandle(filename, {
+        const targetName = await resolveDownloadName(filename);
+        const fileHandle = await state.downloadDirectory.getFileHandle(targetName, {
           create: true
         });
         writable = await fileHandle.createWritable();
@@ -4013,7 +4040,7 @@
     state.parseSongInput = String(id);
     state.parseSongResult = null;
     state.parseAutoKey = "";
-    navigate(`parse?tab=single&id=${encodeURIComponent(id)}&auto=1&download=1`);
+    navigate(`parse?tab=single&id=${encodeURIComponent(id)}&auto=1`);
   }
 
   function openPlaylistParse(id) {
@@ -4075,7 +4102,7 @@
     );
   }
 
-  async function runParseSong(autoDownload = false) {
+  async function runParseSong() {
     const input = $("parseSongInput");
     const container = $("parseSingleResult");
     const button = document.querySelector("[data-parse-song]");
@@ -4100,9 +4127,6 @@
       const data = await api(`/api/parse/song?id=${encodeURIComponent(id)}`);
       state.parseSongResult = data;
       if (container) container.innerHTML = renderParseSongResult(data);
-      if (autoDownload) {
-        downloadAllParseLinks(container?.querySelector("[data-parse-download-all-links]"));
-      }
     } catch (error) {
       if (container) {
         container.innerHTML = `<div class="parse-error">${esc(error?.message || "解析失败，请稍后重试")}</div>`;
