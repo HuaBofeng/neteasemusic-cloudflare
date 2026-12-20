@@ -142,6 +142,8 @@ Worker 不读取和转发音频流，也不设置 `Content-Disposition`。直链
 
 API 路由统一在 `src/worker.js` 的 `route()` 中注册，按功能分为健康检查 / 首页、搜索、歌曲与歌词、下载与解析、歌单、歌手 / 专辑 / MV、用户、喜欢与评论、云盘、认证和数据源等几组。改接口时先看 `route()`，不要只改前端。
 
+前端批量下载采用每 5 首一批的流水线：解析下一批前会等待当前批次的下载完成。优先请求 `showDirectoryPicker()` 获取保存目录，并通过 `FileSystemDirectoryHandle.createWritable()` 写入文件，避免浏览器对多文件下载的限制；浏览器不支持时回退到 Blob + `<a download>`。
+
 ## 前端结构
 
 `public/assets/app.js` 是一个 IIFE，内部按区块组织：

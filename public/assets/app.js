@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.9.1";
+  const APP_VERSION = "2.9.2";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -1432,11 +1432,45 @@
       .trim();
   }
 
+  async function chooseDownloadDirectory() {
+    if (state.downloadDirectory) return state.downloadDirectory;
+    if (typeof window.showDirectoryPicker !== "function") return null;
+    try {
+      const handle = await window.showDirectoryPicker({
+        id: "shengyu-downloads",
+        mode: "readwrite",
+        startIn: "downloads"
+      });
+      state.downloadDirectory = handle;
+      return handle;
+    } catch {
+      return null;
+    }
+  }
+
   async function saveDirectAudio(url, filename) {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`);
     const blob = await response.blob();
     if (blob.size < 1024) throw new Error("音频文件为空");
+    if (state.downloadDirectory) {
+      let writable = null;
+      try {
+        const fileHandle = await state.downloadDirectory.getFileHandle(filename, {
+          create: true
+        });
+        writable = await fileHandle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return blob.size;
+      } catch {
+        try {
+          await writable?.abort?.();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
     const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = objectUrl;
@@ -1444,7 +1478,7 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
     return blob.size;
   }
 
@@ -1485,13 +1519,17 @@
       const list = state.batchDownloadSongs || [];
       closeAppModal("qualitySheet");
       if (!list.length) return;
-      showToast(`正在解析 ${list.length} 首网易直链…`);
-      const urls = new Map();
-      const types = new Map();
-      const labels = new Map();
-      try {
-        for (let offset = 0; offset < list.length; offset += 30) {
-          const chunk = list.slice(offset, offset + 30);
+      await chooseDownloadDirectory();
+      let saved = 0;
+      let failed = 0;
+      const batchSize = 5;
+      for (let offset = 0; offset < list.length; offset += batchSize) {
+        const chunk = list.slice(offset, offset + batchSize);
+        showToast(`正在解析第 ${offset + 1}-${offset + chunk.length} 首…`);
+        const urls = new Map();
+        const types = new Map();
+        const labels = new Map();
+        try {
           const data = await postJson(
             `/api/parse/batch?ids=${encodeURIComponent(chunk.map((item) => String(item.id)).join(","))}&level=${encodeURIComponent(level)}`,
             {
@@ -1507,43 +1545,39 @@
               labels.set(id, item.actualLabel || "");
             }
           }
+        } catch {
+          /* fall back to one-by-one resolution below */
         }
-      } catch {
-        /* fall back to one-by-one resolution below */
-      }
-      if (!urls.size) {
-        for (const item of list) {
+        for (const item of chunk) {
+          const id = String(item.id);
+          if (urls.has(id)) continue;
           try {
             const audio = await resolveDirectAudio(item.id, level);
             if (audio?.url) {
-              const id = String(item.id);
               urls.set(id, audio.url);
               types.set(id, audio.type || "");
               labels.set(id, audio.actualLabel || "");
             }
           } catch {
-            /* skip failed item */
+            /* handled as failed download below */
           }
         }
-      }
-      if (!urls.size) {
-        showToast("没有解析到可下载的直链");
-        return;
-      }
-      const ready = list.filter((item) => urls.has(String(item.id)));
-      let saved = 0;
-      let failed = 0;
-      for (const [index, item] of ready.entries()) {
-        try {
-          showToast(`正在下载 ${index + 1}/${ready.length}：${item.name || item.id}`);
+        for (const [index, item] of chunk.entries()) {
           const id = String(item.id);
-          await saveDirectAudio(
-            urls.get(id),
-            downloadFilename(item, level, types.get(id), urls.get(id), labels.get(id))
-          );
-          saved += 1;
-        } catch {
-          failed += 1;
+          if (!urls.has(id)) {
+            failed += 1;
+            continue;
+          }
+          try {
+            showToast(`正在下载 ${offset + index + 1}/${list.length}：${item.name || item.id}`);
+            await saveDirectAudio(
+              urls.get(id),
+              downloadFilename(item, level, types.get(id), urls.get(id), labels.get(id))
+            );
+            saved += 1;
+          } catch {
+            failed += 1;
+          }
         }
       }
       showToast(
@@ -3771,7 +3805,7 @@
         <input id="parsePlaylistInput" type="text" placeholder="歌单 ID 或链接，例如 3778678 / https://music.163.com/playlist?id=..." autocomplete="off" spellcheck="false" />
         <button class="primary-button" data-parse-playlist type="button">${icon("list")}${count ? "重新解析" : "开始解析"}</button>
       </div>
-      <p class="parse-hint">每次解析 100 首，逐首校验真实可用音质。点击「下载全部」会一次解析整张歌单并逐首保存。</p>
+      <p class="parse-hint">每次解析 100 首，逐首校验真实可用音质。点击「下载全部」会每 5 首解析并保存，完成后自动继续下一批（最多 300 首）。</p>
       <div id="parsePlaylistResult">${state.parsePlaylistResult ? renderParsePlaylistResult(state.parsePlaylistResult) : renderParseEmpty("输入歌单 ID 开始解析", "选择了音质后，会批量解析当前页歌曲并显示每首的可用状态。")}</div>`;
   }
 
@@ -3843,7 +3877,7 @@
               ? `<p class="list-end">已加载全部 ${songs.length} 首</p>`
               : ""
         }
-        ${renderParseNote("批量下载会逐首解析网易直链，浏览器可能询问是否允许多文件下载。")}
+        ${renderParseNote("批量下载会每 5 首解析并下载，完成后继续下一批；选择保存文件夹可避免浏览器多文件下载限制。")}
       </div>`;
   }
 
@@ -4011,6 +4045,7 @@
       showToast("没有可下载的链接");
       return;
     }
+    await chooseDownloadDirectory();
     state.parseAllDownloading = true;
     const original = button?.innerHTML || "";
     if (button) {
@@ -4131,49 +4166,70 @@
       return;
     }
     const level = state.parseLevel;
-    const total = Number(state.parsePlaylistResult?.trackCount || 0);
+    const base = state.parsePlaylistResult || {};
+    const maxSongs = 300;
+    const batchSize = 5;
+    const total = Math.min(Number(base.trackCount || base.total || 0) || maxSongs, maxSongs);
     state.downloadAllRunning = true;
     if (button) {
       button.disabled = true;
-      button.textContent = "正在解析全部…";
+      button.textContent = "准备下载…";
     }
-    showToast(`正在解析全部 ${total || "所有"} 首歌…`);
+    await chooseDownloadDirectory();
+    let saved = 0;
+    let failed = 0;
+    let offset = 0;
+    const allSongs = [];
+    showToast(`准备按每批 ${batchSize} 首解析并下载，最多 ${maxSongs} 首…`);
     try {
-      const data = await api(
-        `/api/parse/playlist?id=${encodeURIComponent(playlistId)}&limit=300&offset=0&level=${encodeURIComponent(level)}`
-      );
-      const songs = data.songs || [];
-      state.parsePlaylistResult = data;
-      state.parsePlaylistOffset = songs.length;
-      state.parsePlaylistHasMore = Boolean(data.hasMore);
-      state.parseSelected.clear();
-      const container = $("parsePlaylistResult");
-      if (container) container.innerHTML = renderParsePlaylistResult(data);
-      const ready = songs.filter((song) => song.parsedQuality?.url);
-      if (!ready.length) {
-        showToast("没有解析到可下载的歌曲");
-        return;
-      }
-      let saved = 0;
-      let failed = 0;
-      for (const [index, song] of ready.entries()) {
-        try {
-          showToast(`正在下载 ${index + 1}/${ready.length}：${song.name}`);
-          const quality = song.parsedQuality;
-          await saveDirectAudio(
-            quality.url,
-            downloadFilename(song, level, quality.type, quality.url, quality.actualLabel)
-          );
-          saved += 1;
-        } catch {
-          failed += 1;
+      while (offset < maxSongs) {
+        const data = await api(
+          `/api/parse/playlist?id=${encodeURIComponent(playlistId)}&limit=${batchSize}&offset=${offset}&level=${encodeURIComponent(level)}`
+        );
+        const batch = (data.songs || []).slice(0, maxSongs - offset);
+        if (!batch.length) break;
+        allSongs.push(...batch);
+        state.parsePlaylistResult = {
+          ...base,
+          ...data,
+          songs: allSongs.slice(),
+          trackCount: base.trackCount || data.trackCount || data.total || 0,
+          total: base.total || data.total || 0,
+          hasMore: Boolean(data.hasMore),
+          partial: false
+        };
+        state.parsePlaylistOffset = allSongs.length;
+        state.parsePlaylistHasMore = Boolean(data.hasMore) && allSongs.length < maxSongs;
+        state.parseSelected.clear();
+        const container = $("parsePlaylistResult");
+        if (container) container.innerHTML = renderParsePlaylistResult(state.parsePlaylistResult);
+        for (const [index, song] of batch.entries()) {
+          const current = offset + index + 1;
+          try {
+            if (!song.parsedQuality?.url) throw new Error("没有可用链接");
+            showToast(`正在下载 ${current}/${total || maxSongs}：${song.name}`);
+            const quality = song.parsedQuality;
+            await saveDirectAudio(
+              quality.url,
+              downloadFilename(song, level, quality.type, quality.url, quality.actualLabel)
+            );
+            saved += 1;
+          } catch {
+            failed += 1;
+          }
         }
+        offset += batch.length;
+        if (!data.hasMore) break;
       }
-      showToast(
-        failed
-          ? `全部下载完成：成功 ${saved} 首，失败 ${failed} 首`
-          : `全部下载完成：共 ${saved} 首`
-      );
+      if (!saved && !failed) {
+        showToast("没有解析到可下载的歌曲");
+      } else {
+        showToast(
+          failed
+            ? `全部下载完成：成功 ${saved} 首，失败 ${failed} 首`
+            : `全部下载完成：共 ${saved} 首`
+        );
+      }
     } catch (error) {
       showToast(error?.message || "全部解析失败");
     } finally {
