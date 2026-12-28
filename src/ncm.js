@@ -194,25 +194,25 @@ const EXTERNAL_PATH_MAP = {
   "/discovery/newAlbum": "/album/new",
   "/artist/top": "/top/artists",
   "/song/lyric": "/lyric",
-  "/song/lyric/v1": "/lyric",
+  "/song/lyric/v1": "/lyric/new",
   "/cloudsearch/pc": "/search",
   "/search/get": "/search",
   "/search/suggest/web": "/search/suggest",
   "/search/defaultkeyword/get": "/search/default",
   "/hotsearchlist/get": "/search/hot/detail",
   "/toplist": "/toplist",
-  "/playlist/list": "/user/playlist",
+  "/playlist/list": "/top/playlist",
   "/playlist/catalogue": "/playlist/catlist",
   "/playlist/create": "/playlist/create",
   "/playlist/cover/update": "/playlist/cover/update",
   "/playlist/desc/update": "/playlist/desc/update",
   "/playlist/tags/update": "/playlist/tags/update",
-  "/playlist/update/name": "/playlist/update/name",
+  "/playlist/update/name": "/playlist/name/update",
   "/playlist/order/update": "/playlist/order/update",
   "/playlist/manipulate/tracks": "/playlist/tracks",
   "/playlist/remove": "/playlist/delete",
   "/playlist/subscribers": "/playlist/subscribers",
-  "/playlist/update/privacy": "/playlist/update/privacy",
+  "/playlist/update/privacy": "/playlist/privacy",
   "/user/playlist": "/user/playlist",
   "/subcount": "/user/subcount",
   "/user/level": "/user/level",
@@ -237,10 +237,10 @@ const EXTERNAL_PATH_MAP = {
   "/discovery/simiArtist": "/simi/artist",
   "/v1/play/record": "/user/record",
   "/v1/cloud/get": "/user/cloud",
-  "/v1/cloud/get/byids": "/user/cloud",
+  "/v1/cloud/get/byids": "/user/cloud/detail",
   "/cloud/user/song/match": "/cloud/match",
   "/cloud/del": "/cloud/del",
-  "/cloud/upload/check": "/cloud/upload/check",
+  "/cloud/upload/check": "/cloud",
   "/nos/token/alloc": "/nos/token/alloc",
   "/upload/cloud/info/v2": "/cloud/upload/info",
   "/cloud/pub/v2": "/cloud/pub",
@@ -326,6 +326,13 @@ function prepareExternalParams(originalPath, mapped, params = {}, cookie = "") {
     const ids = String(out.ids || out.id || "").replace(/[\[\]]/g, "");
     if (ids) out.id = ids.split(",")[0];
     delete out.ids;
+  }
+  if (mapped.path === "/user/cloud/detail") {
+    const raw = Array.isArray(out.songIds)
+      ? out.songIds[0]
+      : String(out.songIds || "").replace(/[\[\]]/g, "").split(",")[0];
+    if (raw) out.id = String(raw).trim();
+    delete out.songIds;
   }
   if (mapped.path === "/captcha/sent" && out.cellphone && !out.phone) {
     out.phone = out.cellphone;
@@ -413,10 +420,14 @@ export async function ncmRequest(path, params = {}, opts = {}) {
   };
   const domains = opts.domain ? [opts.domain] : API_DOMAINS;
   let lastError = null;
+  const isWrite =
+    /\/(?:create|update|delete|del|add|remove|subscribe|unsubscribe|sub|unsub|like|unlike|import|match|pub|upload|manipulate|order|follow|forward|report|share|send|verify|register|login|logout|activate|comment)(?:\/|$)/i.test(
+      normalized
+    );
 
   if (NCM_API_BASE) {
     const directOnly =
-      /^\/api\/(?:nos\/|upload\/cloud|cloud\/upload|cloud\/pub|cloud\/del|song\/enhance\/(?:player\/url|play\/mv\/url))/.test(
+      /^\/api\/(?:nos\/|upload\/cloud|cloud\/upload|cloud\/pub|cloud\/del|song\/enhance\/(?:player\/url|play\/mv\/url)|w\/login|login|captcha|sms|register|activate|logout)/.test(
         String(path || "")
       );
     if (!directOnly) {
@@ -481,6 +492,8 @@ export async function ncmRequest(path, params = {}, opts = {}) {
     }
   }
 
+  if (lastError && isWrite) throw lastError;
+
   for (const domain of domains) {
     const controller = new AbortController();
     const timer = setTimeout(
@@ -501,7 +514,8 @@ export async function ncmRequest(path, params = {}, opts = {}) {
         typeof data.code === "number" &&
         data.code !== 200 &&
         [460, -460, 403].includes(data.code) &&
-        domains.length > 1
+        domains.length > 1 &&
+        !isWrite
       ) {
         lastError = new NcmError(
           data.message || data.msg || "网易云风控拦截",
@@ -511,8 +525,8 @@ export async function ncmRequest(path, params = {}, opts = {}) {
         continue;
       }
       return data;
-    } catch (error) {
-      lastError =
+      } catch (error) {
+        lastError =
         error?.name === "AbortError"
           ? new NcmError("网易云接口响应超时", 504, "NCM_TIMEOUT")
           : error instanceof NcmError
@@ -522,7 +536,8 @@ export async function ncmRequest(path, params = {}, opts = {}) {
                 502,
                 "NCM_NETWORK"
               );
-    } finally {
+        if (isWrite) throw lastError;
+      } finally {
       clearTimeout(timer);
     }
   }
@@ -960,7 +975,8 @@ export async function getPlaylistTracks(id, { offset = 0, limit = 100 } = {}, op
     offset,
     limit,
     songs,
-    hasMore: offset + songs.length < trackIds.length
+    hasMore: offset + slice.length < trackIds.length,
+    nextOffset: Math.min(offset + limit, trackIds.length)
   };
 }
 

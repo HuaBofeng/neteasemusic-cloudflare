@@ -60,6 +60,7 @@
   const files = [];
   let nextId = 1;
   let running = false;
+  const downloadTimers = new Map();
   let root = null;
   let selectedFormat = "wav";
   const scriptPromises = new Map();
@@ -462,7 +463,7 @@
   }
 
   function triggerDownload(item) {
-    if (!item.url) return;
+    if (!item.url || !files.includes(item)) return;
     const link = document.createElement("a");
     link.href = item.url;
     link.download = item.outName || outputName(item.file.name, item.format || currentFormatKey());
@@ -473,10 +474,20 @@
   }
 
   function downloadAll() {
+    if (downloadTimers.size) return;
     const done = files.filter((item) => item.status === "done" && item.url);
     done.forEach((item, index) => {
-      setTimeout(() => triggerDownload(item), index * 350);
+      const timer = setTimeout(() => {
+        downloadTimers.delete(timer);
+        if (files.includes(item) && item.status === "done") triggerDownload(item);
+      }, index * 350);
+      downloadTimers.set(timer, item);
     });
+  }
+
+  function cancelDownloadTimers() {
+    for (const timer of downloadTimers.keys()) clearTimeout(timer);
+    downloadTimers.clear();
   }
 
   function removeItem(id) {
@@ -485,6 +496,7 @@
     const item = files[index];
     if (item.status === "converting") return;
     if (item.url) URL.revokeObjectURL(item.url);
+    item.url = "";
     files.splice(index, 1);
     renderList();
     updateToolbar();
@@ -492,8 +504,10 @@
 
   function clearFiles() {
     if (running) return;
+    cancelDownloadTimers();
     files.forEach((item) => {
       if (item.url) URL.revokeObjectURL(item.url);
+      item.url = "";
     });
     files.length = 0;
     renderList();

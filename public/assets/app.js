@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.9.5";
+  const APP_VERSION = "2.9.6";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -1026,7 +1026,7 @@
         if (seq !== state.routeSeq) return;
         state.playlistData = data.playlist;
         state.playlistSongs = data.songs || [];
-        state.playlistOffset = state.playlistSongs.length;
+        state.playlistOffset = Number(data.nextOffset ?? state.playlistSongs.length);
         state.playlistHasMore = Boolean(data.hasMore);
         state.playlistSelected.clear();
         state.pageSongs = state.playlistSongs;
@@ -1373,12 +1373,13 @@
     options.innerHTML = levels
       .map((level) => {
         const info = QUALITY[level];
+        const isBatch = mode === "batch";
         const available =
-          !song.badges || song.badges.maxLevel
-            ? LEVEL_ORDER.indexOf(level) <=
-              LEVEL_ORDER.indexOf(song.maxLevel || "standard")
-            : true;
-        return `<button class="quality-option ${available ? "" : "is-locked"}" data-quality-action="${mode}" data-level="${level}" type="button">
+          isBatch || !song.badges || !song.badges.maxLevel
+            ? true
+            : LEVEL_ORDER.indexOf(level) <=
+              LEVEL_ORDER.indexOf(song.maxLevel || "standard");
+        return `<button class="quality-option ${available ? "" : "is-locked"}" data-quality-action="${mode}" data-level="${level}" type="button" ${available ? "" : "disabled"}>
           <span><strong>${info.label}</strong><small>${info.detail}</small></span>
           <em>${available ? (mode === "cloud" ? "转存" : "下载") : "账号权限未知"}</em>
         </button>`;
@@ -1431,6 +1432,15 @@
       .trim();
   }
 
+  function audioUrlKey(url) {
+    try {
+      const parsed = new URL(url, location.href);
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return String(url || "");
+    }
+  }
+
   async function chooseDownloadDirectory() {
     if (state.downloadDirectory) return state.downloadDirectory;
     if (typeof window.showDirectoryPicker !== "function") return null;
@@ -1443,7 +1453,7 @@
       state.downloadDirectory = handle;
       return handle;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
@@ -1520,6 +1530,7 @@
   }
 
   async function runQualityAction(button) {
+    if (button.disabled) return;
     const mode = button.dataset.qualityAction;
     const level = button.dataset.level;
     const song = state.qualitySheetSong;
@@ -1546,7 +1557,20 @@
       const list = state.batchDownloadSongs || [];
       closeAppModal("qualitySheet");
       if (!list.length) return;
-      await chooseDownloadDirectory();
+      if (state.batchDownloadRunning) {
+        showToast("已有下载任务正在进行，请稍候");
+        return;
+      }
+      state.batchDownloadRunning = true;
+      const directory = await chooseDownloadDirectory();
+      if (directory === undefined) {
+        state.batchDownloadRunning = false;
+        showToast("已取消下载");
+        return;
+      }
+      if (directory === null) {
+        showToast("当前浏览器不支持文件夹保存，将使用浏览器默认下载，请允许多文件下载");
+      }
       let saved = 0;
       let failed = 0;
       const batchSize = 5;
@@ -1612,6 +1636,7 @@
           ? `下载完成：成功 ${saved} 首，失败 ${failed} 首`
           : `下载完成：共 ${saved} 首`
       );
+      state.batchDownloadRunning = false;
       return;
     }
     button.disabled = true;
@@ -1631,15 +1656,18 @@
   }
 
   function runPlaylistBatchDownload() {
+    if (state.batchDownloadRunning) {
+      showToast("已有下载任务正在进行，请稍候");
+      return;
+    }
     const isParsePage = state.route.name === "parse";
     const allSongs = isParsePage
       ? state.parsePlaylistResult?.songs || []
       : state.playlistSongs;
     const selected = isParsePage ? state.parseSelected : state.playlistSelected;
     let list = allSongs.filter((song) => selected.has(String(song.id)));
-    if (!list.length) list = allSongs.slice();
     if (!list.length) {
-      showToast("没有可下载的歌曲");
+      showToast("请先勾选要下载的歌曲");
       return;
     }
     if (list.length > 300) {
@@ -1761,6 +1789,25 @@
   }
 
   function onPageClick(event) {
+    const directDownload = event.target.closest("[data-download-url]");
+    if (directDownload) {
+      const original = directDownload.innerHTML;
+      directDownload.disabled = true;
+      saveDirectAudio(
+        directDownload.dataset.downloadUrl,
+        directDownload.dataset.downloadName || "音频"
+      )
+        .then(() =>
+          showToast(state.downloadDirectory ? "已保存到所选文件夹" : "下载已开始")
+        )
+        .catch((error) => showToast(error?.message || "下载失败"))
+        .finally(() => {
+          directDownload.disabled = false;
+          directDownload.innerHTML = original;
+        });
+      return;
+    }
+
     const rowParseButton = event.target.closest("[data-parse-song-id]");
     if (rowParseButton) {
       rowParseButton.blur();
@@ -2432,7 +2479,7 @@
     }
 
     const row = event.target.closest(".song-row[data-index]");
-    if (row) {
+    if (row && !event.target.closest("input, button, a, select, textarea, label")) {
       playIndex(Number(row.dataset.index));
     }
   }
@@ -2630,8 +2677,9 @@
   async function loadMorePlaylistPage(reload = false) {
     if (state.playlistLoading || !state.playlistData) return;
     state.playlistLoading = true;
+    const previousOffset = reload ? 0 : state.playlistOffset;
     try {
-      const offset = reload ? 0 : state.playlistOffset;
+      const offset = previousOffset;
       const data = await api(
         `/api/playlist?id=${encodeURIComponent(state.playlistData.id)}&limit=100&offset=${offset}`
       );
@@ -2640,7 +2688,13 @@
       state.playlistSongs = reload
         ? incoming
         : [...state.playlistSongs, ...incoming.filter((song) => !state.playlistSongs.some((item) => item.id === song.id))];
-      state.playlistOffset = state.playlistSongs.length;
+      if (reload) {
+        const ids = new Set(incoming.map((song) => String(song.id)));
+        state.playlistSelected = new Set(
+          [...state.playlistSelected].filter((id) => ids.has(id))
+        );
+      }
+      state.playlistOffset = Number(data.nextOffset ?? (offset + incoming.length));
       state.playlistHasMore = Boolean(data.hasMore);
       state.pageSongs = state.playlistSongs;
       renderPlaylistPage(state.playlistData, state.playlistSongs);
@@ -3840,7 +3894,7 @@
     const song = data.song || {};
     const tag = LEVEL_TAG[song.maxLevel];
     const linkCount = new Set(
-      (data.items || []).filter((item) => item.url).map((item) => item.url)
+      (data.items || []).filter((item) => item.url).map((item) => audioUrlKey(item.url))
     ).size;
     return `
       <div class="parse-result">
@@ -3861,7 +3915,7 @@
             <button class="ghost-button" data-play-parsed type="button">${icon("play")}播放</button>
           </div>
         </div>
-        ${renderQualityTable(data.items, song.id)}
+        ${renderQualityTable(data.items, song)}
         ${renderParseNote()}
       </div>`;
   }
@@ -3890,7 +3944,7 @@
         </div>
         <div class="parse-batch-bar">
           <button class="ghost-button" data-parse-select-all type="button">${selected === songs.length && songs.length ? "取消全选" : "全选"}（${selected}/${songs.length}）</button>
-          <button class="primary-button" data-parse-batch-download type="button">${icon("download")}批量下载${selected ? ` ${selected} 首` : ""}</button>
+          <button class="primary-button" data-parse-batch-download type="button">${icon("download")}批量下载所选${selected ? ` ${selected} 首` : ""}</button>
           <button class="ghost-button" data-parse-download-all type="button">${icon("download")}下载全部${data.trackCount ? ` ${data.trackCount} 首` : ""}</button>
           <span>优先使用已解析的 ${QUALITY[state.parseLevel]?.label || state.parseLevel} 音频</span>
         </div>
@@ -3912,8 +3966,10 @@
     const cached = state.parseTrackCache.get(song.id);
     const quality = cached?.items?.find((item) => item.key === state.parseLevel);
     const parsed = song.parsedQuality;
+    const directQuality = quality?.url ? quality : parsed?.url ? parsed : null;
     const tag = LEVEL_TAG[song.maxLevel];
     const selected = state.parseSelected.has(String(song.id));
+    const pending = state.parseTrackPending?.has(String(song.id));
     const statusText = quality
       ? quality.status === "available"
         ? "完整"
@@ -3941,31 +3997,32 @@
           <span class="parse-track-quality">${tag ? `<span class="quality-tag ${tag.className}">${tag.text}</span>` : "—"}${statusText ? `<span class="parse-status ${parsed?.status || quality?.status || ""}">${statusText}</span>` : ""}</span>
           <span class="parse-track-duration">${formatTime((song.duration || 0) / 1000)}</span>
           <span class="parse-track-actions">
-            ${quality?.url ? `<a class="parse-download" href="${esc(quality.url)}" target="_blank" rel="noreferrer" download title="网易云直链，浏览器可能直接打开音频">${icon("download")}下载</a>` : ""}
-            <button class="parse-track-button" data-parse-track="${esc(song.id)}" type="button">${cached ? "重新解析" : "解析全部"}</button>
+            ${directQuality?.url ? `<button class="parse-download" type="button" data-download-url="${esc(directQuality.url)}" data-download-name="${esc(downloadFilename(song, directQuality.key || state.parseLevel, directQuality.type, directQuality.url, directQuality.actualLabel))}" title="下载当前音质">${icon("download")}下载</button>` : ""}
+            <button class="parse-track-button" data-parse-track="${esc(song.id)}" type="button" ${pending ? "disabled" : ""}>${pending ? "解析中…" : cached ? "重新解析" : "解析全部"}</button>
           </span>
         </div>
-        <div class="parse-track-panel-container">${cached ? renderParseQualityPanel(cached) : ""}</div>
+        <div class="parse-track-panel-container">${pending ? `<div class="parse-loading" style="min-height:100px;margin:0 0 10px"><span class="spinner"></span><span>正在解析 8 个音质档位…</span></div>` : cached ? renderParseQualityPanel(cached) : ""}</div>
       </div>`;
   }
 
   function renderParseQualityPanel(data) {
     return `
       <div class="parse-track-panel">
-        ${renderQualityTable(data.items, data.song?.id, true)}
+        ${renderQualityTable(data.items, data.song, true)}
         <div class="parse-note">${icon("alert")}<span>下载的是当前账号与版权允许的音频；试听档位会下载试听片段。</span></div>
       </div>`;
   }
 
-  function renderQualityTable(items, songId, compact = false) {
+  function renderQualityTable(items, song, compact = false) {
     return `
       <div class="parse-quality-table${compact ? " is-compact" : ""}">
         <div class="parse-quality-head"><span>音质档位</span><span>状态</span><span>实际信息</span><span>大小</span><span>操作</span></div>
-        ${(items || []).map((item) => renderQualityRow(item, songId)).join("")}
+        ${(items || []).map((item) => renderQualityRow(item, song)).join("")}
       </div>`;
   }
 
-  function renderQualityRow(item, songId) {
+  function renderQualityRow(item, song) {
+    const songId = song?.id || "";
     const info = parseStatusInfo(item.status);
     const actual = item.actualLabel || info.label;
     const detail = item.url
@@ -3975,6 +4032,9 @@
       ? `${String(item.type || "—").toUpperCase()} · ${item.sr || "—"} Hz${item.trialSeconds ? ` · 试听 ${item.trialSeconds}s` : ""}`
       : item.reason || "当前账号或版权未返回链接";
     const downloadUrl = item.url || "";
+    const downloadName = downloadUrl
+      ? downloadFilename(song, item.key, item.type, downloadUrl, item.actualLabel)
+      : "";
     return `
       <div class="parse-quality-row is-${esc(item.status)} ${item.key === state.parseLevel ? "is-active-level" : ""}">
         <span class="parse-level"><i class="parse-level-dot"></i><span><strong>${esc(item.label)}</strong><small>${esc(item.expected)}</small></span></span>
@@ -3984,7 +4044,7 @@
         <span class="parse-row-actions">
           ${item.url ? `<button class="parse-copy" data-copy-url="${esc(item.url)}" type="button">${icon("link")}复制</button>` : ""}
           ${item.url ? `<button class="parse-copy" data-cloud-import="${esc(songId)}" data-level="${esc(item.key)}" type="button">${icon("cloud")}转存</button>` : ""}
-          ${item.url ? `<a class="parse-download" href="${esc(downloadUrl)}" target="_blank" rel="noreferrer" download title="网易云直链">${icon("download")}下载</a>` : `<span class="parse-download is-disabled">${icon("download")}下载</span>`}
+          ${item.url ? `<button class="parse-download" type="button" data-download-url="${esc(downloadUrl)}" data-download-name="${esc(downloadName)}" title="下载到浏览器或已选文件夹">${icon("download")}下载</button>` : `<span class="parse-download is-disabled">${icon("download")}下载</span>`}
         </span>
       </div>`;
   }
@@ -4054,7 +4114,10 @@
   }
 
   async function downloadAllParseLinks(button = null) {
-    if (state.parseAllDownloading) return;
+    if (state.parseAllDownloading || state.batchDownloadRunning) {
+      showToast("已有下载任务正在进行，请稍候");
+      return;
+    }
     const song = state.parseSongResult?.song;
     const items = state.parseSongResult?.items || [];
     if (!song) {
@@ -4064,20 +4127,35 @@
     const seen = new Set();
     const ready = [];
     for (const item of items) {
-      if (!item.url || seen.has(item.url)) continue;
-      seen.add(item.url);
+      const key = item.url ? audioUrlKey(item.url) : "";
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
       ready.push(item);
     }
     if (!ready.length) {
       showToast("没有可下载的链接");
       return;
     }
-    await chooseDownloadDirectory();
     state.parseAllDownloading = true;
+    state.batchDownloadRunning = true;
     const original = button?.innerHTML || "";
     if (button) {
       button.disabled = true;
       button.textContent = "正在下载全部…";
+    }
+    const directory = await chooseDownloadDirectory();
+    if (directory === undefined) {
+      state.parseAllDownloading = false;
+      state.batchDownloadRunning = false;
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = original || `${icon("download")}下载全部链接`;
+      }
+      showToast("已取消下载");
+      return;
+    }
+    if (directory === null) {
+      showToast("当前浏览器不支持文件夹保存，将使用浏览器默认下载，请允许多文件下载");
     }
     showToast(`正在同时下载全部 ${ready.length} 个音频链接…`);
     const results = await Promise.allSettled(
@@ -4091,6 +4169,7 @@
     const saved = results.filter((result) => result.status === "fulfilled").length;
     const failed = results.length - saved;
     state.parseAllDownloading = false;
+    state.batchDownloadRunning = false;
     if (button) {
       button.disabled = false;
       button.innerHTML = original || `${icon("download")}下载全部链接`;
@@ -4115,6 +4194,8 @@
       input?.focus();
       return;
     }
+    if (state.parseSongRunning) return;
+    state.parseSongRunning = true;
     if (button) {
       button.disabled = true;
       button.textContent = "解析中…";
@@ -4132,6 +4213,7 @@
         container.innerHTML = `<div class="parse-error">${esc(error?.message || "解析失败，请稍后重试")}</div>`;
       }
     } finally {
+      state.parseSongRunning = false;
       if (button) {
         button.disabled = false;
         button.innerHTML = `${icon("wave")}开始解析`;
@@ -4152,6 +4234,8 @@
       input?.focus();
       return;
     }
+    if (state.parsePlaylistRunning) return;
+    state.parsePlaylistRunning = true;
     if (button) {
       button.disabled = true;
       button.textContent = "读取中…";
@@ -4165,7 +4249,7 @@
         `/api/parse/playlist?id=${encodeURIComponent(id)}&limit=100&offset=0&level=${encodeURIComponent(state.parseLevel)}`
       );
       state.parsePlaylistResult = data;
-      state.parsePlaylistOffset = data.songs?.length || 0;
+      state.parsePlaylistOffset = Number(data.nextOffset ?? (data.songs?.length || 0));
       state.parsePlaylistHasMore = Boolean(data.hasMore);
       state.parseTrackCache.clear();
       state.parseSelected.clear();
@@ -4175,6 +4259,7 @@
         container.innerHTML = `<div class="parse-error">${esc(error?.message || "歌单解析失败，请稍后重试")}</div>`;
       }
     } finally {
+      state.parsePlaylistRunning = false;
       if (button) {
         button.disabled = false;
         button.innerHTML = `${icon("list")}重新解析`;
@@ -4183,7 +4268,10 @@
   }
 
   async function downloadAllPlaylistSongs(button) {
-    if (state.downloadAllRunning) return;
+    if (state.downloadAllRunning || state.batchDownloadRunning) {
+      showToast("已有下载任务正在进行，请稍候");
+      return;
+    }
     const playlistId = state.parsePlaylistResult?.playlist?.id;
     if (!playlistId) {
       showToast("请先解析一个歌单");
@@ -4195,15 +4283,28 @@
     const batchSize = 5;
     const total = Math.min(Number(base.trackCount || base.total || 0) || maxSongs, maxSongs);
     state.downloadAllRunning = true;
+    state.batchDownloadRunning = true;
     if (button) {
       button.disabled = true;
       button.textContent = "准备下载…";
     }
-    await chooseDownloadDirectory();
+    const directory = await chooseDownloadDirectory();
+    if (directory === undefined) {
+      showToast("已取消下载");
+      state.downloadAllRunning = false;
+      state.batchDownloadRunning = false;
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = `${icon("download")}下载全部${total ? ` ${total} 首` : ""}`;
+      }
+      return;
+    }
+    if (directory === null) {
+      showToast("当前浏览器不支持文件夹保存，将使用浏览器默认下载，请允许多文件下载");
+    }
     let saved = 0;
     let failed = 0;
     let offset = 0;
-    const allSongs = [];
     showToast(`准备按每批 ${batchSize} 首解析并下载，最多 ${maxSongs} 首…`);
     try {
       while (offset < maxSongs) {
@@ -4212,21 +4313,7 @@
         );
         const batch = (data.songs || []).slice(0, maxSongs - offset);
         if (!batch.length) break;
-        allSongs.push(...batch);
-        state.parsePlaylistResult = {
-          ...base,
-          ...data,
-          songs: allSongs.slice(),
-          trackCount: base.trackCount || data.trackCount || data.total || 0,
-          total: base.total || data.total || 0,
-          hasMore: Boolean(data.hasMore),
-          partial: false
-        };
-        state.parsePlaylistOffset = allSongs.length;
-        state.parsePlaylistHasMore = Boolean(data.hasMore) && allSongs.length < maxSongs;
-        state.parseSelected.clear();
-        const container = $("parsePlaylistResult");
-        if (container) container.innerHTML = renderParsePlaylistResult(state.parsePlaylistResult);
+        if (button) button.textContent = `正在下载 ${offset + 1}/${total || maxSongs}…`;
         for (const [index, song] of batch.entries()) {
           const current = offset + index + 1;
           try {
@@ -4242,7 +4329,7 @@
             failed += 1;
           }
         }
-        offset += batch.length;
+        offset = Number(data.nextOffset ?? offset + batch.length);
         if (!data.hasMore) break;
       }
       if (!saved && !failed) {
@@ -4258,9 +4345,13 @@
       showToast(error?.message || "全部解析失败");
     } finally {
       state.downloadAllRunning = false;
-      if (button) {
-        button.disabled = false;
-        button.innerHTML = `${icon("download")}下载全部${total ? ` ${total} 首` : ""}`;
+      state.batchDownloadRunning = false;
+      const currentButton = button?.isConnected
+        ? button
+        : document.querySelector("[data-parse-download-all]");
+      if (currentButton) {
+        currentButton.disabled = false;
+        currentButton.innerHTML = `${icon("download")}下载全部${total ? ` ${total} 首` : ""}`;
       }
     }
   }
@@ -4268,6 +4359,7 @@
   async function loadMoreParsePlaylist() {
     if (!state.parsePlaylistResult?.playlist?.id || state.parseBatchRunning) return;
     state.parseBatchRunning = true;
+    const previousOffset = state.parsePlaylistOffset;
     const button = document.querySelector("[data-load-more-parse]");
     if (button) {
       button.disabled = true;
@@ -4288,7 +4380,9 @@
           ...(data.songs || []).filter((song) => !existing.has(song.id))
         ]
       };
-      state.parsePlaylistOffset = state.parsePlaylistResult.songs.length;
+      state.parsePlaylistOffset = Number(
+        data.nextOffset ?? previousOffset + (data.songs || []).length
+      );
       state.parsePlaylistHasMore = Boolean(data.hasMore);
       const container = $("parsePlaylistResult");
       if (container) {
@@ -4303,9 +4397,11 @@
 
   async function parseTrackInline(songId, button) {
     if (!songId) return;
+    if (state.parseTrackPending?.has(songId)) return;
     const block = document.getElementById(`parse-track-${songId}`);
     const panel = block?.querySelector(".parse-track-panel-container");
     if (!block || !panel) return;
+    (state.parseTrackPending ||= new Set()).add(songId);
 
     if (state.parseTrackCache.has(songId)) {
       panel.innerHTML = renderParseQualityPanel(state.parseTrackCache.get(songId));
@@ -4318,13 +4414,29 @@
     try {
       const data = await api(`/api/parse/song?id=${encodeURIComponent(songId)}`);
       state.parseTrackCache.set(songId, data);
-      panel.innerHTML = renderParseQualityPanel(data);
-      button.textContent = "重新解析";
+      const currentBlock = document.getElementById(`parse-track-${songId}`);
+      const currentPanel = currentBlock?.querySelector(".parse-track-panel-container");
+      const currentButton = currentBlock?.querySelector("[data-parse-track]");
+      if (currentPanel) currentPanel.innerHTML = renderParseQualityPanel(data);
+      if (currentButton) {
+        currentButton.disabled = false;
+        currentButton.textContent = "重新解析";
+      }
     } catch (error) {
-      panel.innerHTML = `<div class="parse-error">${esc(error?.message || "解析失败")}</div>`;
-      button.textContent = "重试";
+      const currentBlock = document.getElementById(`parse-track-${songId}`);
+      const currentPanel = currentBlock?.querySelector(".parse-track-panel-container");
+      const currentButton = currentBlock?.querySelector("[data-parse-track]");
+      if (currentPanel) {
+        currentPanel.innerHTML = `<div class="parse-error">${esc(error?.message || "解析失败")}</div>`;
+      }
+      if (currentButton) {
+        currentButton.disabled = false;
+        currentButton.textContent = "重试";
+      }
     } finally {
-      button.disabled = false;
+      state.parseTrackPending?.delete(songId);
+      const currentButton = document.querySelector(`#parse-track-${CSS.escape(String(songId))} [data-parse-track]`);
+      if (currentButton) currentButton.disabled = false;
     }
   }
 
@@ -4872,9 +4984,15 @@
       if (event.target.checked) state.parseSelected.add(id);
       else state.parseSelected.delete(id);
       event.target.closest(".parse-track-block")?.classList.toggle("selected", event.target.checked);
-      const container = $("parsePlaylistResult");
-      if (container) {
-        container.innerHTML = renderParsePlaylistResult(state.parsePlaylistResult);
+      const count = state.parseSelected.size;
+      const total = (state.parsePlaylistResult?.songs || []).length;
+      const selectAll = document.querySelector("[data-parse-select-all]");
+      if (selectAll) {
+        selectAll.textContent = `${count === total && total ? "取消全选" : "全选"}（${count}/${total}）`;
+      }
+      const batchButton = document.querySelector("[data-parse-batch-download]");
+      if (batchButton) {
+        batchButton.innerHTML = `${icon("download")}批量下载所选${count ? ` ${count} 首` : ""}`;
       }
       return;
     }
@@ -5972,7 +6090,7 @@
       const active = row.dataset.id === currentId;
       row.classList.toggle("active", active);
       const index = row.querySelector(".song-index");
-      if (index) {
+      if (index && !index.querySelector(".song-select")) {
         index.innerHTML = active && playing ? equalizerMarkup() : String(Number(row.dataset.index) + 1);
       }
       const like = row.querySelector(".row-like");
@@ -6957,21 +7075,32 @@
     }
   }
 
-  async function api(path) {
+  async function requestJson(path, options = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
     let response;
-    try {
-      response = await fetch(path, { headers: { Accept: "application/json" } });
-    } catch {
-      throw new ApiError("网络请求失败，请检查连接", 0);
-    }
-
     let data = null;
     try {
-      data = await response.json();
-    } catch {
-      /* handled below */
+      response = await fetch(path, {
+        ...options,
+        headers: { Accept: "application/json", ...options.headers },
+        signal: controller.signal
+      });
+      try {
+        data = await response.json();
+      } catch {
+        /* handled below */
+      }
+    } catch (error) {
+      throw new ApiError(
+        error?.name === "AbortError"
+          ? "请求超时，请检查网络或稍后重试"
+          : "网络请求失败，请检查连接",
+        0
+      );
+    } finally {
+      clearTimeout(timer);
     }
-
     if (!response.ok || !data?.ok) {
       throw new ApiError(
         data?.error || `请求失败（HTTP ${response.status}）`,
@@ -6981,35 +7110,16 @@
     return data;
   }
 
+  async function api(path) {
+    return requestJson(path);
+  }
+
   async function postJson(path, body) {
-    let response;
-    try {
-      response = await fetch(path, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(body || {})
-      });
-    } catch {
-      throw new ApiError("网络请求失败，请检查连接", 0);
-    }
-
-    let data = null;
-    try {
-      data = await response.json();
-    } catch {
-      /* handled below */
-    }
-
-    if (!response.ok || !data?.ok) {
-      throw new ApiError(
-        data?.error || `请求失败（HTTP ${response.status}）`,
-        response.status
-      );
-    }
-    return data;
+    return requestJson(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    });
   }
 
   function icon(name) {

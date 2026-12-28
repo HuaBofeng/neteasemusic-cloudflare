@@ -55,7 +55,7 @@ GET /api/*       → Worker route()
 4. 根据 `NETEASE_API_BASE` 和 `DATA_SOURCE` 选择请求 API Enhanced 或直连网易云；
 5. 解析 JSON 后返回原始结构，业务层再按需要归一化。
 
-数据源的选择顺序大致是：请求 Cookie 中保存的用户选择 → 环境变量 `NETEASE_API_BASE` → 默认 `https://musicapi.huabofeng.eu.org`。云盘上传等少数 API Enhanced 未提供的接口会单独走直连，修改这部分时注意不要只看 `ncmRequest` 的默认分支。
+数据源的选择顺序大致是：请求 Cookie 中保存的用户选择 → 环境变量 `NETEASE_API_BASE` → 默认 `https://musicapi.huabofeng.eu.org`。云盘上传等少数 API Enhanced 未提供的接口会单独走直连，修改这部分时注意不要只看 `ncmRequest` 的默认分支。API Enhanced 异常时只对读取类请求回退直连，写请求不会重放，避免重复创建、评论或删除。
 
 ### Session
 

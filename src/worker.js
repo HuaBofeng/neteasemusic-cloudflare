@@ -89,6 +89,26 @@ function ensureMethod(request, method) {
   }
 }
 
+function requireSameOrigin(request) {
+  const requestOrigin = new URL(request.url).origin;
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    let parsedOrigin;
+    try {
+      parsedOrigin = new URL(origin).origin;
+    } catch {
+      throw new HttpError("请求来源无效", 403, "BAD_ORIGIN");
+    }
+    if (parsedOrigin !== requestOrigin) {
+      throw new HttpError("跨站请求被拒绝", 403, "BAD_ORIGIN");
+    }
+  }
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && site !== "same-origin" && site !== "none") {
+    throw new HttpError("跨站请求被拒绝", 403, "BAD_ORIGIN");
+  }
+}
+
 async function readBody(request) {
   try {
     const text = await request.text();
@@ -110,16 +130,21 @@ async function handleDataSource(env, request) {
     });
   }
   ensureMethod(request, "POST");
-  const query = new URL(request.url).searchParams;
-  const body = await readBody(request);
-  const payload =
-    body && Object.keys(body).length
-      ? body
-      : {
-          mode: query.get("mode") || "",
-          apiBase: query.get("apiBase") || ""
-        };
+  requireSameOrigin(request);
+  const contentType = String(request.headers.get("Content-Type") || "").toLowerCase();
+  if (!contentType.includes("application/json")) {
+    throw new HttpError("请求格式不正确", 415, "BAD_CONTENT_TYPE");
+  }
+  let payload;
+  try {
+    payload = await request.json();
+  } catch {
+    throw new HttpError("请求格式不正确", 400, "BAD_JSON");
+  }
   const source = normalizeDataSource(payload, getDefaultApiBase(env));
+  if (source.apiBase && new URL(source.apiBase).origin === new URL(request.url).origin) {
+    throw new HttpError("API 地址不能指向本站", 400, "BAD_API_BASE");
+  }
   return json(
     { ok: true, mode: source.mode, apiBase: source.apiBase },
     200,
@@ -235,15 +260,34 @@ function normalizeDataSource(value = {}, fallbackBase = "") {
   if (url.protocol !== "https:") {
     throw new HttpError("API 地址必须使用 HTTPS", 400, "BAD_API_BASE");
   }
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  const octets = host.split(".").map(Number);
+  const privateIpv4 =
+    octets.length === 4 &&
+    octets.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) &&
+    (octets[0] === 0 ||
+      octets[0] === 10 ||
+      octets[0] === 127 ||
+      (octets[0] === 169 && octets[1] === 254) ||
+      (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+      (octets[0] === 192 && octets[1] === 168) ||
+      (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127) ||
+      octets[0] >= 224);
+  const privateIpv6 =
+    host.includes(":") &&
+    (host === "::" ||
+      host === "::1" ||
+      /^f[cd]/i.test(host) ||
+      /^fe[89ab]/i.test(host) ||
+      host.startsWith("::ffff:") ||
+      host.startsWith("0:0:0:0:0:ffff:"));
   if (
+    !host ||
     host === "localhost" ||
-    host === "0.0.0.0" ||
-    host === "::1" ||
-    /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(
-      host
-    ) ||
-    host.endsWith(".local")
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    privateIpv4 ||
+    privateIpv6
   ) {
     throw new HttpError("API 地址不能指向内网", 400, "BAD_API_BASE");
   }
@@ -809,7 +853,7 @@ async function handleHeartMode(env, request, url) {
   const { cookie, profile } = await requireAuth(env, request);
   const songId = String(url.searchParams.get("start") || "").trim();
   let playlistId = String(url.searchParams.get("playlistId") || "").trim();
-  const count = Math.min(Number(url.searchParams.get("count") || 5), 20);
+  const count = queryInt(url, "count", 5, 1, 20);
   if (!songId) throw new HttpError("缺少起始歌曲", 400, "BAD_ID");
   if (!playlistId) {
     const liked = await likedPlaylistId(env, cookie, profile.userId);
@@ -854,9 +898,9 @@ async function handleHeartMode(env, request, url) {
 async function handleSearch(env, request, url) {
   ensureMethod(request, "GET");
   const q = String(url.searchParams.get("q") || url.searchParams.get("keywords") || "").trim();
-  const type = Number(url.searchParams.get("type") || 1);
-  const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") || 30), 100));
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const type = queryInt(url, "type", 1, 0, 10000);
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   if (!q) throw new HttpError("请输入搜索关键词", 400, "BAD_QUERY");
   const { cookie } = resolveCookie(request, env);
 
@@ -1023,6 +1067,13 @@ function validateId(id, label = "ID") {
   return String(id);
 }
 
+function queryInt(url, name, fallback, min = 0, max = Number.MAX_SAFE_INTEGER) {
+  const raw = url.searchParams.get(name);
+  const value = raw === null || raw === "" ? fallback : Number(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(Math.trunc(value), max));
+}
+
 async function handleSong(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌曲 ID");
@@ -1109,20 +1160,10 @@ async function handleDownload(env, request, url) {
   const levelKey = String(url.searchParams.get("level") || "exhigh");
   const level = PARSE_LEVELS.find((item) => item.key === levelKey) || PARSE_LEVELS[5];
   const { cookie } = resolveCookie(request, env);
-  const [detail, quality] = await Promise.all([
-    getSongDetail(id, { cookie }),
-    scanQuality(id, level, { cookie })
-  ]);
+  const quality = await scanQuality(id, level, { cookie });
   if (!quality.url) {
     return json({ ok: false, error: quality.reason || "没有可用音频" }, 502);
   }
-  const ext =
-    String(quality.type || "mp3")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "") || "mp3";
-  const filename = sanitizeFilename(
-    `${detail.song.name} - ${detail.song.artistText} [${quality.actualLabel || level.label}].${ext}`
-  );
   return redirectToAudio(quality.url);
 }
 
@@ -1160,8 +1201,8 @@ async function handleSongCheck(env, request, url) {
 async function handlePlaylist(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌单 ID");
-  const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") || 500), 1000));
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 500, 1, 1000);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie, profile } = await currentIdentity(env, request);
   const data = await getPlaylistTracks(id, { offset, limit }, { cookie });
   const playlist = normalizePlaylist(data.playlist);
@@ -1182,7 +1223,7 @@ async function handlePlaylist(env, request, url) {
     offset,
     limit,
     hasMore: data.hasMore,
-    nextOffset: offset + data.songs.length
+    nextOffset: Number(data.nextOffset ?? offset + data.songs.length)
   });
 }
 
@@ -1403,8 +1444,8 @@ async function handlePlaylistCover(env, request) {
 async function handlePlaylistSubscribers(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌单 ID");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest(
     "/api/playlist/subscribers",
@@ -1445,8 +1486,8 @@ async function handlePlaylistTop(env, request, url) {
   ensureMethod(request, "GET");
   const cat = String(url.searchParams.get("cat") || "全部");
   const order = String(url.searchParams.get("order") || "hot");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest(
     "/api/playlist/list",
@@ -1495,8 +1536,8 @@ async function handleArtist(env, request, url) {
 async function handleArtistSongs(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌手 ID");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 50), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 50, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const order = String(url.searchParams.get("order") || "hot");
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest(
@@ -1518,8 +1559,8 @@ async function handleArtistSongs(env, request, url) {
 async function handleArtistAlbums(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌手 ID");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest(
     `/api/artist/albums/${id}`,
@@ -1538,8 +1579,8 @@ async function handleArtistAlbums(env, request, url) {
 async function handleArtistMvs(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌手 ID");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest(
     "/api/artist/mvs",
@@ -1617,8 +1658,8 @@ async function handleAlbumSubscribe(env, request) {
 async function handleAlbumSublist(env, request, url) {
   ensureMethod(request, "GET");
   const { cookie } = await requireAuth(env, request);
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const data = await ncmRequest("/api/album/sublist", { limit, offset }, { cookie });
   return json({
     ok: true,
@@ -1630,8 +1671,8 @@ async function handleAlbumSublist(env, request, url) {
 
 async function handleAlbumNew(env, request, url) {
   ensureMethod(request, "GET");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const area = String(url.searchParams.get("area") || "ALL");
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest("/api/album/new", { limit, offset, area }, { cookie });
@@ -1677,8 +1718,8 @@ async function handleMvUrl(env, request, url) {
 
 async function handleMvAll(env, request, url) {
   ensureMethod(request, "GET");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie } = resolveCookie(request, env);
   const data = await ncmRequest("/api/mv/all", { limit, offset }, { cookie });
   return json({
@@ -1770,8 +1811,8 @@ async function handleUserFollows(env, request, url) {
   ensureMethod(request, "GET");
   const { cookie, profile } = await currentIdentity(env, request);
   const uid = validateId(url.searchParams.get("uid") || profile?.userId, "用户 ID");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const data = await ncmRequest(
     `/api/user/getfollows/${uid}`,
     { limit, offset, order: "true" },
@@ -1792,8 +1833,8 @@ async function handleUserFolloweds(env, request, url) {
   ensureMethod(request, "GET");
   const { cookie, profile } = await currentIdentity(env, request);
   const uid = validateId(url.searchParams.get("uid") || profile?.userId, "用户 ID");
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const data = await ncmRequest(
     `/api/user/getfolloweds/${uid}`,
     { limit, offset },
@@ -1915,8 +1956,8 @@ async function handleLiked(env, request, url) {
   const { cookie, profile } = await requireAuth(env, request);
   const liked = await likedPlaylistId(env, cookie, profile.userId);
   if (!liked) return json({ ok: true, playlist: null, songs: [], total: 0, hasMore: false });
-  const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") || 500), 1000));
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 500, 1, 1000);
+  const offset = queryInt(url, "offset", 0, 0);
   const data = await getPlaylistTracks(liked.id, { offset, limit }, { cookie });
   return json({
     ok: true,
@@ -1991,8 +2032,8 @@ async function handleComments(env, request, url) {
   const type = COMMENT_THREADS[String(url.searchParams.get("type") || "music")]
     ? String(url.searchParams.get("type") || "music")
     : "music";
-  const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 30, 1, 100);
+  const offset = queryInt(url, "offset", 0, 0);
   const { cookie } = resolveCookie(request, env);
   const threadId = COMMENT_THREADS[type](id);
   const data = await ncmRequest(
@@ -2061,13 +2102,19 @@ async function handleCommentLike(env, request) {
 /* cloud                                                               */
 /* ------------------------------------------------------------------ */
 
+function cloudDataItems(data) {
+  const raw = data?.data;
+  if (Array.isArray(raw)) return raw;
+  return raw && typeof raw === "object" ? [raw] : [];
+}
+
 async function fetchCloudPage(env, cookie, offset, limit = 500) {
   const data = await ncmRequest(
     "/api/v1/cloud/get",
     { limit, offset },
     { cookie, timeout: 20000 }
   );
-  const items = (data?.data || []).map(normalizeCloudSong).filter((item) => item.id);
+  const items = cloudDataItems(data).map(normalizeCloudSong).filter((item) => item.id);
   return {
     items,
     total: Number(data?.count || data?.size || 0),
@@ -2079,8 +2126,8 @@ async function fetchCloudPage(env, cookie, offset, limit = 500) {
 async function handleCloudSongs(env, request, url) {
   ensureMethod(request, "GET");
   const { cookie } = await requireAuth(env, request);
-  const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") || 500), 1000));
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 500, 1, 1000);
+  const offset = queryInt(url, "offset", 0, 0);
   const q = String(url.searchParams.get("q") || "").trim().toLowerCase();
 
   if (!q) {
@@ -2144,10 +2191,18 @@ async function handleCloudDetail(env, request, url) {
     .map((id) => id.trim())
     .filter((id) => /^\d{1,20}$/.test(id));
   if (!ids.length) throw new HttpError("缺少云盘歌曲 ID", 400, "BAD_IDS");
-  const data = await ncmRequest("/api/v1/cloud/get/byids", { songIds: ids }, { cookie });
+  const items = [];
+  for (const id of ids) {
+    const data = await ncmRequest(
+      "/api/v1/cloud/get/byids",
+      { songIds: [id] },
+      { cookie }
+    );
+    items.push(...cloudDataItems(data));
+  }
   return json({
     ok: true,
-    items: (data?.data || []).map(normalizeCloudSong).filter((item) => item.id)
+    items: items.map(normalizeCloudSong).filter((item) => item.id)
   });
 }
 
@@ -2261,8 +2316,11 @@ async function uploadCloudAudio(env, cookie, { bytes, filename, mime, title, art
     { songid: info.songId || songId },
     { cookie, timeout: 30000 }
   );
+  if (Number(publish?.code || 200) !== 200) {
+    throw new HttpError(publish?.message || publish?.msg || "云盘歌曲发布失败", 502, "CLOUD_PUBLISH");
+  }
   return {
-    ok: Number(publish?.code || 200) === 200,
+    ok: true,
     songId: String(info.songId || songId || ""),
     md5,
     fileName: safeName,
@@ -2418,7 +2476,7 @@ async function handleCloudDelete(env, request) {
         { songIds: [id] },
         { cookie }
       );
-      const item = (detail?.data || [])[0];
+      const item = cloudDataItems(detail)[0];
       const original = String(item?.privateCloud?.originalAudioSongId || "");
       if (original && original !== id) {
         // 已匹配的云盘歌曲需要先取消匹配，再按原始云盘歌曲 ID 删除。
@@ -2450,7 +2508,7 @@ async function resolveCloudAudio(env, request, id) {
   let audioUrl = "";
   try {
     const data = await ncmRequest("/api/v1/cloud/get/byids", { songIds: [id] }, { cookie });
-    const item = (data?.data || [])[0];
+    const item = cloudDataItems(data)[0];
     if (item) {
       const song = normalizeCloudSong(item);
       name = `${song.name} - ${song.artistText}`;
@@ -2498,8 +2556,8 @@ async function handleParseSong(env, request, url) {
 async function handleParsePlaylist(env, request, url) {
   ensureMethod(request, "GET");
   const id = validateId(url.searchParams.get("id"), "歌单 ID");
-  const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") || 100), 300));
-  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+  const limit = queryInt(url, "limit", 100, 1, 300);
+  const offset = queryInt(url, "offset", 0, 0);
   const levelKey = String(url.searchParams.get("level") || "").trim();
   const shouldParse = Boolean(levelKey) && levelKey !== "none";
   const level = PARSE_LEVELS.find((item) => item.key === levelKey);
@@ -2528,7 +2586,7 @@ async function handleParsePlaylist(env, request, url) {
     offset,
     limit,
     hasMore: data.hasMore,
-    nextOffset: offset + songs.length,
+    nextOffset: Number(data.nextOffset ?? offset + songs.length),
     level: level?.key || "",
     partial: data.songs.length < data.total
   });
