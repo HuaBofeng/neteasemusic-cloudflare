@@ -395,105 +395,67 @@ async function parseJsonResponse(response) {
   }
 }
 
-/**
- * 调用网易云 /api/* 接口。
- * @param {string} path 例如 "/api/v6/playlist/detail"
- * @param {object} params
- * @param {{cookie?:string,timeout?:number,domain?:string,noCsrf?:boolean,direct?:boolean}} opts
- */
-export async function ncmRequest(path, params = {}, opts = {}) {
-  const normalized = path.startsWith("/api/")
-    ? path
-    : `/api/${String(path).replace(/^\/+/, "")}`;
-  const cookie = opts.cookie ? clientCookie(opts.cookie) : "";
-  const body = encodeParams(params);
-  if (!opts.noCsrf && !body.has("csrf_token")) {
-    body.set("csrf_token", csrfToken(opts.cookie));
+const WRITE_PATH_RE =
+  /\/(?:create|update|delete|del|add|remove|subscribe|unsubscribe|sub|unsub|like|unlike|import|match|pub|upload|manipulate|order|follow|forward|report|share|send|verify|register|login|logout|activate|comment)(?:\/|$)/i;
+
+function ncmRequestError(error, label, timeoutCode) {
+  if (error instanceof NcmError) return error;
+  if (error?.name === "AbortError") {
+    return new NcmError(`${label}响应超时`, 504, timeoutCode);
   }
-  const headers = {
-    Accept: "application/json, text/plain, */*",
-    "Content-Type": "application/x-www-form-urlencoded",
-    "User-Agent": USER_AGENT,
-    Referer: "https://music.163.com",
-    Origin: "https://music.163.com",
-    ...(cookie ? { Cookie: cookie } : {})
-  };
+  return new NcmError(`无法连接${label}：${error?.message || "网络错误"}`, 502, "NCM_NETWORK");
+}
+
+async function requestApiEnhanced(path, params, opts, cookie) {
+  const mapped = externalPath(path);
+  const externalBody = encodeParams(
+    prepareExternalParams(path, mapped, params, opts.cookie || "")
+  );
+  const useGet =
+    mapped.path === "/search" ||
+    mapped.path === "/cloudsearch" ||
+    mapped.path === "/search/suggest";
+  const query = externalBody.toString();
+  const target = useGet
+    ? `${NCM_API_BASE}${mapped.path}${query ? `?${query}` : ""}`
+    : `${NCM_API_BASE}${mapped.path}`;
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    Number(opts.timeout || 15000)
+  );
+  try {
+    const response = await fetch(target, {
+      method: useGet ? "GET" : "POST",
+      headers: {
+        Accept: "application/json, text/plain, */*",
+        ...(useGet ? {} : { "Content-Type": "application/x-www-form-urlencoded" }),
+        "User-Agent": USER_AGENT,
+        ...(cookie ? { Cookie: cookie } : {})
+      },
+      ...(useGet ? {} : { body: externalBody }),
+      redirect: "follow",
+      signal: controller.signal
+    });
+    const data = await parseJsonResponse(response);
+    const code = typeof data?.code === "number" ? data.code : null;
+    const qrPollCodes = [800, 801, 802, 803];
+    if (code === null || code === 200 || qrPollCodes.includes(code)) return data;
+    throw new NcmError(
+      data?.message || data?.msg || `API Enhanced 返回异常（${code}）`,
+      502,
+      "NCM_API_ERROR"
+    );
+  } catch (error) {
+    throw ncmRequestError(error, "API Enhanced", "NCM_TIMEOUT");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function requestDirect(normalized, opts, cookie, headers, body, isWrite) {
   const domains = opts.domain ? [opts.domain] : API_DOMAINS;
   let lastError = null;
-  const isWrite =
-    /\/(?:create|update|delete|del|add|remove|subscribe|unsubscribe|sub|unsub|like|unlike|import|match|pub|upload|manipulate|order|follow|forward|report|share|send|verify|register|login|logout|activate|comment)(?:\/|$)/i.test(
-      normalized
-    );
-
-  if (NCM_API_BASE && !opts.direct) {
-    const directOnly =
-      /^\/api\/(?:nos\/|upload\/cloud|cloud\/upload|cloud\/pub|cloud\/del|song\/enhance\/(?:player\/url|play\/mv\/url)|w\/login|login|captcha|sms|register|activate|logout)/.test(
-        String(path || "")
-      );
-    if (!directOnly) {
-      const mapped = externalPath(path);
-      const externalBody = encodeParams(
-        prepareExternalParams(path, mapped, params, opts.cookie || "")
-      );
-      const controller = new AbortController();
-      const timer = setTimeout(
-        () => controller.abort(),
-        Number(opts.timeout || 15000)
-      );
-      try {
-        const useGet =
-          mapped.path === "/search" ||
-          mapped.path === "/cloudsearch" ||
-          mapped.path === "/search/suggest";
-        const query = externalBody.toString();
-        const target = useGet
-          ? `${NCM_API_BASE}${mapped.path}${query ? `?${query}` : ""}`
-          : `${NCM_API_BASE}${mapped.path}`;
-        const response = await fetch(target, {
-          method: useGet ? "GET" : "POST",
-          headers: {
-            Accept: "application/json, text/plain, */*",
-            ...(useGet
-              ? {}
-              : { "Content-Type": "application/x-www-form-urlencoded" }),
-            "User-Agent": USER_AGENT,
-            ...(cookie ? { Cookie: cookie } : {})
-          },
-          ...(useGet ? {} : { body: externalBody }),
-          redirect: "follow",
-          signal: controller.signal
-        });
-        const data = await parseJsonResponse(response);
-        const code = typeof data?.code === "number" ? data.code : null;
-        const qrPollCodes = [800, 801, 802, 803];
-        if (code !== null && code !== 200 && !qrPollCodes.includes(code)) {
-          lastError = new NcmError(
-            data?.message || data?.msg || `API Enhanced 返回异常（${code}）`,
-            502,
-            "NCM_API_ERROR"
-          );
-        } else {
-          return data;
-        }
-      } catch (error) {
-        lastError =
-          error?.name === "AbortError"
-            ? new NcmError("API Enhanced 响应超时", 504, "NCM_TIMEOUT")
-            : error instanceof NcmError
-              ? error
-              : new NcmError(
-                  `无法连接 API Enhanced：${error?.message || "网络错误"}`,
-                  502,
-                  "NCM_NETWORK"
-                );
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-  }
-
-  if (lastError && isWrite) throw lastError;
-
   for (const domain of domains) {
     const controller = new AbortController();
     const timer = setTimeout(
@@ -525,23 +487,55 @@ export async function ncmRequest(path, params = {}, opts = {}) {
         continue;
       }
       return data;
-      } catch (error) {
-        lastError =
-        error?.name === "AbortError"
-          ? new NcmError("网易云接口响应超时", 504, "NCM_TIMEOUT")
-          : error instanceof NcmError
-            ? error
-            : new NcmError(
-                `无法连接网易云：${error?.message || "网络错误"}`,
-                502,
-                "NCM_NETWORK"
-              );
-        if (isWrite) throw lastError;
-      } finally {
+    } catch (error) {
+      lastError = ncmRequestError(error, "网易云", "NCM_TIMEOUT");
+      if (isWrite) throw lastError;
+    } finally {
       clearTimeout(timer);
     }
   }
   throw lastError || new NcmError("网易云接口请求失败", 502, "NCM_FAILED");
+}
+
+/**
+ * 调用网易云 /api/* 接口。
+ * @param {string} path 例如 "/api/v6/playlist/detail"
+ * @param {object} params
+ * @param {{cookie?:string,timeout?:number,domain?:string,noCsrf?:boolean,direct?:boolean}} opts
+ */
+export async function ncmRequest(path, params = {}, opts = {}) {
+  const normalized = path.startsWith("/api/")
+    ? path
+    : `/api/${String(path).replace(/^\/+/, "")}`;
+  const cookie = opts.cookie ? clientCookie(opts.cookie) : "";
+  const body = encodeParams(params);
+  if (!opts.noCsrf && !body.has("csrf_token")) {
+    body.set("csrf_token", csrfToken(opts.cookie));
+  }
+  const headers = {
+    Accept: "application/json, text/plain, */*",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "User-Agent": USER_AGENT,
+    Referer: "https://music.163.com",
+    Origin: "https://music.163.com",
+    ...(cookie ? { Cookie: cookie } : {})
+  };
+  const isWrite = WRITE_PATH_RE.test(normalized);
+
+  if (NCM_API_BASE && !opts.direct) {
+    const directOnly =
+      /^\/api\/(?:nos\/|upload\/cloud|cloud\/upload|cloud\/pub|cloud\/del|song\/enhance\/(?:player\/url|play\/mv\/url)|w\/login|login|captcha|sms|register|activate|logout)/.test(
+        String(path || "")
+      );
+    if (!directOnly) {
+      try {
+        return await requestApiEnhanced(path, params, opts, cookie);
+      } catch (error) {
+        if (isWrite) throw error;
+      }
+    }
+  }
+  return requestDirect(normalized, opts, cookie, headers, body, isWrite);
 }
 
 export async function ncmGet(path, params = {}, opts = {}) {

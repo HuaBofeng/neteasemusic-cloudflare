@@ -306,7 +306,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.9.7";
+  const APP_VERSION = "2.9.8";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -417,9 +417,9 @@
       state.deferredInstallPrompt = event;
     });
     await loadDataSource();
-    await initAuth();
-    await restorePlayback();
     route();
+    initAuth().catch(() => {});
+    restorePlayback().catch(() => {});
     window.addEventListener("beforeunload", savePlayback);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) savePlayback();

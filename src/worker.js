@@ -384,29 +384,6 @@ function cookieKey(cookie) {
 }
 
 /* ------------------------------------------------------------------ */
-/* tiny cache                                                          */
-/* ------------------------------------------------------------------ */
-
-const memoryCache = new Map();
-
-async function cached(key, ttl, loader) {
-  const hit = memoryCache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await loader();
-  memoryCache.set(key, { value, expires: Date.now() + ttl });
-  if (memoryCache.size > 240) {
-    const now = Date.now();
-    for (const [entryKey, entry] of memoryCache) {
-      if (entry.expires <= now) memoryCache.delete(entryKey);
-    }
-    while (memoryCache.size > 180) {
-      memoryCache.delete(memoryCache.keys().next().value);
-    }
-  }
-  return value;
-}
-
-/* ------------------------------------------------------------------ */
 /* auth routes                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -762,18 +739,15 @@ async function fetchHome(cookie, direct = false) {
 }
 
 async function loadHome(env, cookie) {
-  const key = `home:${cookieKey(cookie)}:${new Date().toISOString().slice(0, 13)}`;
-  return cached(key, 10 * 60 * 1000, async () => {
-    let home = await fetchHome(cookie);
-    if (!homeHasContent(home)) {
-      const fallback = await fetchHome(cookie, true);
-      if (homeHasContent(fallback)) home = fallback;
-    }
-    if (!homeHasContent(home)) {
-      throw new HttpError("首页数据暂时不可用", 502, "HOME_UNAVAILABLE");
-    }
-    return home;
-  });
+  let home = await fetchHome(cookie);
+  if (!homeHasContent(home)) {
+    const fallback = await fetchHome(cookie, true);
+    if (homeHasContent(fallback)) home = fallback;
+  }
+  if (!homeHasContent(home)) {
+    throw new HttpError("首页数据暂时不可用", 502, "HOME_UNAVAILABLE");
+  }
+  return home;
 }
 
 async function handleHome(env, request) {
@@ -2168,33 +2142,30 @@ async function handleCloudSongs(env, request, url) {
     });
   }
 
-  const cacheKey = `cloud-search:${cookieKey(cookie)}:${q}`;
-  const items = await cached(cacheKey, 60 * 1000, async () => {
-    const pages = await Promise.all(
-      [0, 1, 2, 3, 4, 5].map((page) =>
-        fetchCloudPage(env, cookie, page * 500, 500).catch(() => ({
-          items: [],
-          total: 0,
-          hasMore: false
-        }))
-      )
-    );
-    const seen = new Set();
-    const all = [];
-    for (const page of pages) {
-      for (const item of page.items) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
-        all.push(item);
-      }
+  const pages = await Promise.all(
+    [0, 1, 2, 3, 4, 5].map((page) =>
+      fetchCloudPage(env, cookie, page * 500, 500).catch(() => ({
+        items: [],
+        total: 0,
+        hasMore: false
+      }))
+    )
+  );
+  const seen = new Set();
+  const all = [];
+  for (const page of pages) {
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      all.push(item);
     }
-    return all.filter((item) =>
-      [item.name, item.artistText, item.album, item.fileName]
-        .join(" ")
-        .toLowerCase()
-        .includes(q)
-    );
-  });
+  }
+  const items = all.filter((item) =>
+    [item.name, item.artistText, item.album, item.fileName]
+      .join(" ")
+      .toLowerCase()
+      .includes(q)
+  );
   return json({
     ok: true,
     count: items.length,
