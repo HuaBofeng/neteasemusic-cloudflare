@@ -709,46 +709,70 @@ async function handleAuthPassword(env, request) {
 /* home / discover / search                                            */
 /* ------------------------------------------------------------------ */
 
+function homeHasContent(home) {
+  return Boolean(
+    home.playlists.length ||
+      home.newSongs.length ||
+      home.charts.length ||
+      home.banners.length ||
+      home.privatecontent.length ||
+      home.mvs.length
+  );
+}
+
+async function fetchHome(cookie, direct = false) {
+  const request = (path, params = {}) => ncmRequest(path, params, { cookie, direct });
+  const [playlists, newSongs, charts, banners, privatecontent, mvs] =
+    await Promise.allSettled([
+      request("/api/personalized/playlist", { limit: 12 }),
+      request("/api/personalized/newsong", { limit: 12 }),
+      request("/api/toplist", {}),
+      request("/api/v2/banner/get", { clientType: "pc" }),
+      request("/api/personalized/privatecontent", {}),
+      request("/api/personalized/mv", {})
+    ]);
+  const pick = (result, fallback) =>
+    result.status === "fulfilled" ? result.value : fallback;
+  return {
+    playlists: (pick(playlists, {})?.result || [])
+      .map(normalizePlaylist)
+      .filter((item) => item.id),
+    newSongs: (pick(newSongs, {})?.result || [])
+      .map((item) => normalizeSong(item.song || item))
+      .filter((item) => item.id),
+    charts: (pick(charts, {})?.list || [])
+      .slice(0, 6)
+      .map(normalizePlaylist)
+      .filter((item) => item.id),
+    banners: (pick(banners, {})?.banners || []).map((item) => ({
+      id: String(item.bannerId || item.id || ""),
+      image: httpsUrl(item.pic || item.imageUrl || item.picUrl || ""),
+      url: String(item.url || ""),
+      title: String(item.title || item.typeTitle || ""),
+      typeTitle: String(item.typeTitle || "")
+    })),
+    privatecontent: (pick(privatecontent, {})?.result || []).map((item) => ({
+      id: String(item.id || ""),
+      name: String(item.name || ""),
+      picUrl: httpsUrl(item.picUrl || item.sPicUrl || ""),
+      copywriter: String(item.copywriter || "")
+    })),
+    mvs: (pick(mvs, {})?.result || []).slice(0, 6).map(normalizeMv)
+  };
+}
+
 async function loadHome(env, cookie) {
   const key = `home:${cookieKey(cookie)}:${new Date().toISOString().slice(0, 13)}`;
   return cached(key, 10 * 60 * 1000, async () => {
-    const [playlists, newSongs, charts, banners, privatecontent, mvs] =
-      await Promise.allSettled([
-        ncmRequest("/api/personalized/playlist", { limit: 12 }, { cookie }),
-        ncmRequest("/api/personalized/newsong", { limit: 12 }, { cookie }),
-        ncmRequest("/api/toplist", {}, { cookie }),
-        ncmRequest("/api/v2/banner/get", { clientType: "pc" }, { cookie }),
-        ncmRequest("/api/personalized/privatecontent", {}, { cookie }),
-        ncmRequest("/api/personalized/mv", {}, { cookie })
-      ]);
-    const pick = (result, fallback) =>
-      result.status === "fulfilled" ? result.value : fallback;
-    return {
-      playlists: (pick(playlists, {})?.result || [])
-        .map(normalizePlaylist)
-        .filter((item) => item.id),
-      newSongs: (pick(newSongs, {})?.result || [])
-        .map((item) => normalizeSong(item.song || item))
-        .filter((item) => item.id),
-      charts: (pick(charts, {})?.list || [])
-        .slice(0, 6)
-        .map(normalizePlaylist)
-        .filter((item) => item.id),
-      banners: (pick(banners, {})?.banners || []).map((item) => ({
-        id: String(item.bannerId || item.id || ""),
-        image: httpsUrl(item.pic || item.imageUrl || item.picUrl || ""),
-        url: String(item.url || ""),
-        title: String(item.title || item.typeTitle || ""),
-        typeTitle: String(item.typeTitle || "")
-      })),
-      privatecontent: (pick(privatecontent, {})?.result || []).map((item) => ({
-        id: String(item.id || ""),
-        name: String(item.name || ""),
-        picUrl: httpsUrl(item.picUrl || item.sPicUrl || ""),
-        copywriter: String(item.copywriter || "")
-      })),
-      mvs: (pick(mvs, {})?.result || []).slice(0, 6).map(normalizeMv)
-    };
+    let home = await fetchHome(cookie);
+    if (!homeHasContent(home)) {
+      const fallback = await fetchHome(cookie, true);
+      if (homeHasContent(fallback)) home = fallback;
+    }
+    if (!homeHasContent(home)) {
+      throw new HttpError("首页数据暂时不可用", 502, "HOME_UNAVAILABLE");
+    }
+    return home;
   });
 }
 

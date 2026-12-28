@@ -399,7 +399,7 @@ async function parseJsonResponse(response) {
  * 调用网易云 /api/* 接口。
  * @param {string} path 例如 "/api/v6/playlist/detail"
  * @param {object} params
- * @param {{cookie?:string,timeout?:number,domain?:string,noCsrf?:boolean}} opts
+ * @param {{cookie?:string,timeout?:number,domain?:string,noCsrf?:boolean,direct?:boolean}} opts
  */
 export async function ncmRequest(path, params = {}, opts = {}) {
   const normalized = path.startsWith("/api/")
@@ -425,7 +425,7 @@ export async function ncmRequest(path, params = {}, opts = {}) {
       normalized
     );
 
-  if (NCM_API_BASE) {
+  if (NCM_API_BASE && !opts.direct) {
     const directOnly =
       /^\/api\/(?:nos\/|upload\/cloud|cloud\/upload|cloud\/pub|cloud\/del|song\/enhance\/(?:player\/url|play\/mv\/url)|w\/login|login|captcha|sms|register|activate|logout)/.test(
         String(path || "")

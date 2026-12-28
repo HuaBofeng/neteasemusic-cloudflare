@@ -57,6 +57,8 @@ GET /api/*       → Worker route()
 
 数据源的选择顺序大致是：请求 Cookie 中保存的用户选择 → 环境变量 `NETEASE_API_BASE` → 默认 `https://musicapi.huabofeng.eu.org`。云盘上传等少数 API Enhanced 未提供的接口会单独走直连，修改这部分时注意不要只看 `ncmRequest` 的默认分支。API Enhanced 异常时只对读取类请求回退直连，写请求不会重放，避免重复创建、评论或删除。
 
+首页聚合在 API Enhanced 返回空数据时会显式用直连重试一次；空结果不会写入内存缓存，避免一次临时的 API 故障把首页空白状态保留 10 分钟。
+
 ### Session
 
 登录成功后，Worker 会把网易云 Cookie 编码后写入 `sy_cf_session`：
