@@ -1,6 +1,6 @@
 # 部署指南
 
-声屿由一个 Cloudflare Worker 和一组 Workers Static Assets 组成，不需要数据库。默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced 实例，也可以通过 `NETEASE_API_BASE` 换成自己的 API Enhanced 地址，或者在页面设置里切换为网易云直连。
+声屿由一个 Cloudflare Worker 和一组 Workers Static Assets 组成，不需要数据库。所有网易云请求固定直连网易云官方接口，不依赖第三方 API Enhanced 实例。
 
 部署前准备：
 
@@ -59,7 +59,6 @@ pnpm install --frozen-lockfile
 
 | 名称 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `NETEASE_API_BASE` | Variable | 否 | API Enhanced 地址；默认 `https://musicapi.huabofeng.eu.org` |
 | `NCM_COOKIE` | Secret | 否 | 预置账号 Cookie，仅建议私有部署使用 |
 | `ACCESS_PASSWORD` | Secret | 否 | 设置后整站启用 HTTP Basic 认证 |
 
@@ -68,7 +67,6 @@ pnpm install --frozen-lockfile
 - 不配置 `NCM_COOKIE` 时站点仍然可以正常打开，只是歌单、每日推荐、个人中心和云盘等需要登录的功能不可用。
 - 预置 `NCM_COOKIE` 后，任何能访问站点的人都会使用这个账号。公开站点请不要预置，或至少配合 `ACCESS_PASSWORD` 使用。
 - 设置了 `ACCESS_PASSWORD` 后，浏览器会弹出原生登录框，用户名可以任意填写，密码为该值。
-- 数据源也可以在页面的「设置 → 数据源」中切换，该选择保存在当前浏览器的 Cookie 中。
 
 ### 5. 部署
 
@@ -170,7 +168,7 @@ curl "https://你的域名/api/search?q=晴天&type=1&limit=3"
 
 **批量下载只成功了一部分**：确认浏览器是否支持选择保存文件夹；支持时直接写入所选文件夹，不受多文件下载拦截影响。不支持文件夹写入时，需要在地址栏允许该站点进行多文件下载。
 
-**使用 VPN / 代理时解析失败**：先直接访问 `https://你的域名/api/health` 和 `https://你的域名/api/parse/song?id=1901371647`。如果请求失败或超时，说明本地网络/代理没有正常访问站点，切换节点、关闭代理或给站点域名配置直连；如果 `/api/health` 正常但解析报错，查看 Worker 日志。Worker 侧 API Enhanced 异常会自动回退网易云直连，用户 VPN 不影响 Worker 出站请求。
+**使用 VPN / 代理时解析失败**：先直接访问 `https://你的域名/api/health` 和 `https://你的域名/api/parse/song?id=1901371647`。如果请求失败或超时，说明本地网络/代理没有正常访问站点，切换节点、关闭代理或给站点域名配置直连；如果 `/api/health` 正常但解析报错，查看 Worker 日志。用户 VPN 不影响 Worker 出站请求。
 
 **部署后样式还是旧的**：Service Worker 和浏览器缓存可能尚未更新。刷新一两次，或在开发者工具的 Application → Service Workers 中点击 Update。
 

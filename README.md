@@ -1,6 +1,6 @@
 # 声屿 · 网易云音乐网页客户端
 
-声屿是一个可以部署在 Cloudflare Workers 上的网易云音乐网页客户端。Worker 同时提供接口适配和静态页面，前端不依赖框架，也没有单独的构建服务；默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced，也可以在设置里切换为网易云官方直连。
+声屿是一个可以部署在 Cloudflare Workers 上的网易云音乐网页客户端。Worker 同时提供接口适配和静态页面，前端不依赖框架，也没有单独的构建服务；所有接口固定直连网易云官方接口。
 
 - 在线体验：<https://music.blueni.dpdns.org>
 - 备用地址：<https://music.blue-ni.eu.cc> · <https://shengyu-cloudflare.hua-lanni.workers.dev>
@@ -78,9 +78,8 @@
 ### 设置与工具
 
 - Light / Dark / Auto 主题、封面主题色自适应、自定义强调色。
-- 在设置页切换「网易云直连」或「API Enhanced」，并支持自定义 API 地址。
+- 固定使用直连模式，请求网易云官方接口。
 - PWA 安装、离线壳缓存和启动时检查更新。
-- 内置 NeteaseCloudMusicApi 文档的 423 个接口目录和调试台，可搜索接口、选择分类、编辑参数并直接调用。
 - 移动端提供底部导航、迷你播放器、完整的全屏播放页和歌曲操作面板。
 
 ## 界面截图
@@ -96,7 +95,6 @@
 | 下载音质 | ![下载音质](docs/download.png) |
 | 音频转码 | ![音频转码](docs/converter.png) |
 | 音乐云盘 | ![音乐云盘](docs/cloud.png) |
-| API 控制台 | ![API 控制台](docs/api.png) |
 | 私人漫游 | ![私人漫游](docs/fm.png) |
 | 登录 | ![登录](docs/login.png) |
 | 移动端 | ![移动端](docs/mobile.png) |
@@ -120,15 +118,14 @@
   └── Worker /api/*
         │
         ├── Session Cookie（HttpOnly）
-        ├── src/ncm.js —— 请求适配、Cookie 补全、数据归一化
-        └── NETEASE_API_BASE（NeteaseCloudMusicApi Enhanced）
+        └── src/ncm.js —— 直连请求、Cookie 补全、数据归一化
               │
-└── 默认：https://musicapi.huabofeng.eu.org
+└── 网易云官方接口（music.163.com / interface.music.163.com）
 ```
 
 几点实现上的取舍：
 
-- Worker 负责会话、静态资源和业务接口，不需要数据库。默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced，`NETEASE_API_BASE` 可以覆盖默认地址；用户也可以在设置页切换为网易云直连或自定义 API 地址。
+- Worker 负责会话、静态资源和业务接口，不需要数据库；所有网易云请求固定直连官方接口。
 - 网易云 Cookie 会编码后写入 `sy_cf_session`，属性为 HttpOnly、SameSite=Lax，HTTPS 下带 Secure。默认部署不会预置账号 Cookie。
 - 歌单分页通过 `trackIds` 和分批歌曲详情实现，不依赖 `/playlist/track/all` 的 1000 首上限。
 - 解析结果里的音频地址只在有限时间内有效，每次播放或下载都重新获取；下载接口只做 302 跳转。
@@ -182,7 +179,6 @@ curl https://你的域名/api/health
 
 | 配置 | 位置 | 必填 | 用途 |
 | --- | --- | --- | --- |
-| `NETEASE_API_BASE` | Worker Variables | 否 | API Enhanced 地址；默认 `https://musicapi.huabofeng.eu.org` |
 | `NCM_COOKIE` | Worker Secrets | 否 | 私有部署时预置账号 Cookie；公开站点建议留空 |
 | `ACCESS_PASSWORD` | Worker Secrets | 否 | 整站 HTTP Basic 访问密码 |
 
@@ -196,11 +192,7 @@ cp .dev.vars.example .dev.vars
 
 Windows 下可用 `Copy-Item .dev.vars.example .dev.vars`。`.dev.vars` 已加入 `.gitignore`，不要提交到仓库。
 
-数据源的行为如下：
-
-- 未设置 `NETEASE_API_BASE`：默认使用 `https://musicapi.huabofeng.eu.org` 的 API Enhanced。
-- 设置了 `NETEASE_API_BASE`：使用配置的 API Enhanced 地址。
-- 登录后可以在「设置 → 数据源」中切换，也可以填写自己的 API 地址；这个选择保存在当前浏览器的 Cookie 中。
+站点固定使用直连模式，Worker 直接请求网易云官方接口，不再提供 API Enhanced、API 地址配置或 API 控制台。
 
 ## 登录与账号
 
@@ -246,8 +238,6 @@ shengyu-cloudflare/
 │   └── ncm.js                 # 请求适配、Cookie、归一化、MD5、音频标签解析
 ├── public/
 │   ├── index.html             # 应用壳、图标、弹窗
-│   ├── api-catalog.json       # 423 个接口目录
-│   ├── api-map.json           # 文档路径到上游路径的映射
 │   ├── manifest.webmanifest
 │   ├── sw.js
 │   └── assets/
@@ -354,8 +344,6 @@ shengyu-cloudflare/
 | 接口 | 说明 |
 | --- | --- |
 | `GET/POST /api/auth/*` | 登录、扫码、验证码、会话 |
-| `GET/POST /api/data-source` | 读取或切换数据源 |
-| `POST /api/ncm` | API 控制台通用调用 |
 
 完整的接口路由和实现细节见 [DEVELOPMENT.md](DEVELOPMENT.md) 和 `src/worker.js` 中的 `route()`。
 
@@ -368,14 +356,12 @@ shengyu-cloudflare/
 - 下载使用网易云 CDN 直链，部分浏览器会直接播放音频而不是保存，可右键另存。
 - 网易云接口偶尔会触发风控，登录失败时稍后重试或改用 Cookie 登录。
 - Cloudflare 免费套餐有每日请求数限制，大量批量解析或下载时请留意额度。
-- 使用 VPN / 代理时如果整页或接口请求失败，先确认当前网络能直接打开站点和 `/api/health`。Worker 端读取类请求遇到 API Enhanced 异常会自动回退网易云直连；写操作不会自动重放，避免重复创建或删除。浏览器访问站点失败属于本地网络/代理问题，可切换节点或给站点域名配置直连。
-- 登录凭据接口固定直连网易云；配置 API Enhanced 后，带登录态的歌曲和歌单请求会转发给该 API 实例，请只使用可信的 API 地址。
+- 使用 VPN / 代理时如果整页或接口请求失败，先确认当前网络能直接打开站点和 `/api/health`；浏览器访问站点失败属于本地网络/代理问题，可切换节点或给站点域名配置直连。
 - 本项目是网页客户端，不绕过会员、付费或版权限制；也不具备桌面客户端那样的本地音乐扫描能力。
 - 网页端检查更新只提供 GitHub 下载入口，不会自动安装新版本。
 
 ## 版权与致谢
 
-- 接口文档：[NeteaseCloudMusicApi](https://docs-neteasecloudmusicapi.focalors.ltd/#/)
 - UI 参考：[SPlayer](https://github.com/imsyy/SPlayer)
 - 运行平台：[Cloudflare Workers](https://workers.cloudflare.com/)
 

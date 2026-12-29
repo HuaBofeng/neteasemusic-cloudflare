@@ -77,7 +77,7 @@
     user: null,
     authSeq: 0,
     authEpoch: 0,
-    apiConfigured: false,
+    apiConfigured: true,
     level: readPref("yx-level", "exhigh"),
     volume: Number(readPref("yx-volume", "0.8")),
     playbackRate: Number(readPref("sy-playback-rate", "1")) || 1,
@@ -108,8 +108,6 @@
     sleepTimerId: 0,
     sleepMinutes: 0,
     theme: readPref("sy-theme", "dark"),
-    dataSource: readPref("sy-data-source", "api"),
-    apiBase: readPref("sy-api-base", "https://musicapi.huabofeng.eu.org"),
     adaptiveColor: readPref("sy-adaptive-color", "1") !== "0",
     fadeEnabled: readPref("sy-fade", "1") !== "0",
     favoritesTab: "playlists",
@@ -150,13 +148,6 @@
     playbackTimer: 0,
     playbackRestored: false,
     fmSongs: [],
-    apiCatalog: null,
-    apiPathMap: {},
-    apiCategory: "全部",
-    apiQuery: "",
-    apiSelected: null,
-    apiResult: null,
-    apiRunning: false,
     commentsSong: null,
     comments: null,
     commentsType: "music",
@@ -306,7 +297,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "2.9.8";
+  const APP_VERSION = "3.0.0";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -333,18 +324,6 @@
   }
 
   init();
-
-  async function loadDataSource() {
-    try {
-      const data = await api("/api/data-source");
-      state.dataSource = data.mode === "direct" ? "direct" : "api";
-      state.apiBase = data.apiBase || "";
-      writePref("sy-data-source", state.dataSource);
-      writePref("sy-api-base", state.apiBase);
-    } catch {
-      /* keep local preference */
-    }
-  }
 
   async function init() {
     const touchCapable =
@@ -416,7 +395,6 @@
       event.preventDefault();
       state.deferredInstallPrompt = event;
     });
-    await loadDataSource();
     route();
     initAuth().catch(() => {});
     restorePlayback().catch(() => {});
@@ -928,7 +906,6 @@
         settings: "设置 · 声屿",
         fm: "私人漫游 · 声屿",
         heart: "心动模式 · 声屿",
-        api: "API 控制台 · 声屿",
         mv: "MV 播放 · 声屿"
       }[routeInfo.name] || "声屿 · 网易云音乐";
     document.title = pageTitle;
@@ -1054,9 +1031,6 @@
       } else if (routeInfo.name === "heart") {
         state.pageSongs = [];
         renderHeartPage();
-      } else if (routeInfo.name === "api") {
-        await loadApiCatalog();
-        renderApiConsole();
       } else if (routeInfo.name === "liked") {
         const data = await api("/api/liked?limit=200&offset=0");
         if (seq !== state.routeSeq) return;
@@ -1948,23 +1922,6 @@
       return;
     }
 
-    const dataSourceButton = event.target.closest("[data-data-source]");
-    if (dataSourceButton) {
-      state.dataSource = dataSourceButton.dataset.dataSource;
-      writePref("sy-data-source", state.dataSource);
-      renderSettingsPage();
-      return;
-    }
-
-    const saveSource = event.target.closest("[data-save-source]");
-    if (saveSource) {
-      const input = document.getElementById("settingsApiBase");
-      if (input) state.apiBase = input.value.trim();
-      writePref("sy-api-base", state.apiBase);
-      saveDataSource();
-      return;
-    }
-
     const checkUpdateButton = event.target.closest("[data-check-update]");
     if (checkUpdateButton) {
       checkUpdate(checkUpdateButton);
@@ -2113,7 +2070,7 @@
 
     const radio = event.target.closest("[data-radio]");
     if (radio) {
-      showToast("电台详情接口已接入 API 控制台，可在其中查看完整数据");
+      showToast("电台详情暂不支持直接查看，请在网易云音乐中打开");
       return;
     }
 
@@ -2438,37 +2395,6 @@
     const heartStart = event.target.closest("[data-heart-start]");
     if (heartStart) {
       startHeartMode();
-      return;
-    }
-
-    const apiSelect = event.target.closest("[data-api-path]");
-    if (apiSelect) {
-      state.apiSelected = (state.apiCatalog || []).find(
-        (item) => `${item.method} ${item.path}` === apiSelect.dataset.apiPath
-      ) || null;
-      state.apiResult = null;
-      renderApiConsole();
-      return;
-    }
-
-    const apiCategory = event.target.closest("[data-api-category]");
-    if (apiCategory) {
-      state.apiCategory = apiCategory.dataset.apiCategory;
-      renderApiConsole();
-      return;
-    }
-
-    const apiRun = event.target.closest("[data-api-run]");
-    if (apiRun) {
-      runApiConsole();
-      return;
-    }
-
-    const copyApiPath = event.target.closest("[data-copy-api-path]");
-    if (copyApiPath) {
-      if (state.apiSelected) {
-        copyText(`${state.apiSelected.method} ${state.apiSelected.path}`, "接口路径已复制");
-      }
       return;
     }
 
@@ -3545,32 +3471,6 @@
     }
   }
 
-  async function saveDataSource() {
-    try {
-      const data = await postJson(
-        `/api/data-source?mode=${encodeURIComponent(state.dataSource)}&apiBase=${encodeURIComponent(state.apiBase)}`,
-        {
-          mode: state.dataSource,
-          apiBase: state.apiBase
-        }
-      );
-      state.dataSource = data.mode === "direct" ? "direct" : "api";
-      state.apiBase = data.apiBase || state.apiBase;
-      writePref("sy-data-source", state.dataSource);
-      writePref("sy-api-base", state.apiBase);
-      renderSettingsPage();
-      showToast(
-        state.dataSource === "api"
-          ? "已切换到 API Enhanced"
-          : "已切换到网易云直连"
-      );
-    } catch (error) {
-      showToast(error?.message || "数据源保存失败");
-      await loadDataSource();
-      renderSettingsPage();
-    }
-  }
-
   function renderConvertPage() {
     if (window.ShengyuConverter && typeof window.ShengyuConverter.render === "function") {
       window.ShengyuConverter.render(els.page);
@@ -3618,19 +3518,8 @@
           </section>
           <section class="setting-card">
             <h3>数据源</h3>
-            <p>选择 API Enhanced 或网易云直连；API 地址可以自定义。</p>
-            <div class="theme-options source-options">
-              <button class="${state.dataSource === "api" ? "active" : ""}" data-data-source="api" type="button">${icon("cloud")}API Enhanced</button>
-              <button class="${state.dataSource === "direct" ? "active" : ""}" data-data-source="direct" type="button">${icon("music")}网易云直连</button>
-            </div>
-            <div class="setting-row source-base-row">
-              <span>API 地址</span>
-          <input id="settingsApiBase" type="url" value="${esc(state.apiBase)}" placeholder="https://musicapi.huabofeng.eu.org" ${state.dataSource === "direct" ? "disabled" : ""} />
-            </div>
-            <div class="setting-row">
-              <span>${state.dataSource === "api" ? "当前使用 API Enhanced" : "当前使用网易云直连"}</span>
-              <button class="ghost-button" data-save-source type="button">保存数据源</button>
-            </div>
+            <p>当前只使用直连模式，由 Worker 直接请求网易云官方接口。</p>
+            <div class="setting-row"><span>连接方式</span><span>直连</span></div>
           </section>
           <section class="setting-card">
             <h3>PWA</h3>
@@ -3647,8 +3536,7 @@
             <div class="settings-update-status" id="settingsUpdateStatus" hidden></div>
             <div class="setting-row"><span>启动时检查更新</span><button class="setting-toggle ${state.checkUpdateOnStart ? "on" : ""}" data-toggle-setting="check-update" type="button" aria-label="启动时检查更新"></button></div>
             <div class="settings-changelog" id="settingsChangelog" hidden></div>
-            <div class="setting-row"><span>数据接口</span><span>${state.dataSource === "api" ? "NeteaseCloudMusicApi Enhanced" : "网易云官方直连"}</span></div>
-            <div class="setting-row"><span>第三方项目</span><span>NeteaseCloudMusicApi Enhanced</span></div>
+            <div class="setting-row"><span>数据接口</span><span>直连</span></div>
             <p class="copyright-note">本项目为非官方客户端，与网易云音乐无隶属关系；音乐版权归原权利人所有。</p>
           </section>
           <section class="setting-card">
@@ -4469,10 +4357,6 @@
       state.parsePlaylistInput = event.target.value;
     } else if (event.target.id === "cloudSearchInput") {
       state.cloudQuery = event.target.value.trim();
-    } else if (event.target.id === "apiSearchInput") {
-      state.apiQuery = event.target.value.trim();
-      const list = $("apiEndpointList");
-      if (list) list.innerHTML = renderApiEndpointList();
     }
   }
 
@@ -5273,7 +5157,7 @@
     return `<div class="empty-state" style="min-height:240px"><span class="empty-icon">${icon("music")}</span><h2>${esc(title)}</h2><p>${esc(copy)}</p></div>`;
   }
 
-  /* ---------------- private roam / heart / API console / MV ---------------- */
+  /* ---------------- private roam / heart / MV ---------------- */
 
   async function loadFmPage(refresh = false) {
     if (!state.user) {
@@ -5395,243 +5279,6 @@
         </div>
         ${mv.briefDesc ? `<p class="detail-desc">${esc(mv.briefDesc)}</p>` : ""}
       </div>`;
-  }
-
-  const API_PATH_MAP = {
-    "/search": "/api/cloudsearch/pc",
-    "/search/suggest": "/api/search/suggest/web",
-    "/search/hot": "/api/hotsearchlist/get",
-    "/song/url/v1": "/api/song/enhance/player/url/v1",
-    "/song/detail": "/api/v3/song/detail",
-    "/song/lyric": "/api/song/lyric",
-    "/lyric": "/api/song/lyric",
-    "/playlist/detail": "/api/v6/playlist/detail",
-    "/playlist/track/all": "/api/v6/playlist/detail",
-    "/playlist/create": "/api/playlist/create",
-    "/playlist/tracks": "/api/playlist/manipulate/tracks",
-    "/playlist/subscribe": "/api/playlist/subscribe",
-    "/user/account": "/api/nuser/account/get",
-    "/user/playlist": "/api/user/playlist",
-    "/user/cloud": "/api/v1/cloud/get",
-    "/user/detail": "/api/v1/user/detail/{uid}",
-    "/user/subcount": "/api/subcount",
-    "/user/level": "/api/user/level",
-    "/toplist": "/api/toplist",
-    "/toplist/detail": "/api/toplist/detail",
-    "/personalized": "/api/personalized/playlist",
-    "/personalized/newsong": "/api/personalized/newsong",
-    "/personalized/mv": "/api/personalized/mv",
-    "/personalized/privatecontent": "/api/personalized/privatecontent",
-    "/recommend/songs": "/api/v1/discovery/recommend/songs",
-    "/recommend/resource": "/api/v1/discovery/recommend/resource",
-    "/album": "/api/v1/album/{id}",
-    "/artists": "/api/v1/artist/{id}",
-    "/artist/songs": "/api/v1/artist/songs",
-    "/artist/albums": "/api/artist/albums/{id}",
-    "/artist/mvs": "/api/artist/mvs",
-    "/artist/sub": "/api/artist/sub",
-    "/artist/sublist": "/api/artist/sublist",
-    "/mv/detail": "/api/v1/mv/detail",
-    "/mv/url": "/api/song/enhance/play/mv/url",
-    "/mv/all": "/api/mv/all",
-    "/comment/music": "/api/v1/resource/comments/R_SO_4_{id}",
-    "/comment/playlist": "/api/v1/resource/comments/A_PL_0_{id}",
-    "/comment/album": "/api/v1/resource/comments/R_AL_3_{id}",
-    "/comment/mv": "/api/v1/resource/comments/R_MV_5_{id}",
-    "/like": "/api/radio/like",
-    "/likelist": "/api/song/like/get",
-    "/personal_fm": "/api/v1/radio/get",
-    "/playmode/intelligence/list": "/api/playmode/intelligence/list",
-    "/cloud": "/api/cloud/upload/check",
-    "/cloud/match": "/api/cloud/user/song/match",
-    "/cloud/delete": "/api/cloud/del",
-    "/banner": "/api/v2/banner/get",
-    "/album/new": "/api/album/new",
-    "/playlist/catlist": "/api/playlist/catalogue",
-    "/playlist/list": "/api/playlist/list",
-    "/dj/recommend": "/api/djradio/recommend/v1",
-    "/event": "/api/v1/event/get",
-    "/msg/private": "/api/msg/private/users"
-  };
-
-  async function loadApiCatalog() {
-    if (state.apiCatalog) return;
-    try {
-      const [catalogResponse, mapResponse] = await Promise.all([
-        fetch("/api-catalog.json"),
-        fetch("/api-map.json").catch(() => null)
-      ]);
-      state.apiCatalog = await catalogResponse.json();
-      state.apiPathMap = mapResponse ? await mapResponse.json() : {};
-      if (!state.apiSelected) {
-        state.apiSelected =
-          state.apiCatalog.find((item) => item.path === "/toplist") ||
-          state.apiCatalog.find((item) => item.path === "/search") ||
-          state.apiCatalog.find((item) => item.method === "GET" && !item.path.includes("login")) ||
-          state.apiCatalog[0] ||
-          null;
-      }
-    } catch {
-      state.apiCatalog = [];
-      state.apiPathMap = {};
-    }
-  }
-
-  function apiCategories() {
-    return ["全部", ...new Set((state.apiCatalog || []).map((item) => item.category))];
-  }
-
-  function renderApiEndpointList() {
-    const query = (state.apiQuery || "").toLowerCase();
-    const items = (state.apiCatalog || []).filter((item) => {
-      if (state.apiCategory !== "全部" && item.category !== state.apiCategory) return false;
-      if (!query) return true;
-      return `${item.name} ${item.path} ${item.description}`.toLowerCase().includes(query);
-    });
-    if (!items.length) return '<p class="muted-copy">没有匹配的接口</p>';
-    return items
-      .slice(0, 300)
-      .map(
-        (item) => `<button class="api-endpoint ${state.apiSelected && state.apiSelected.path === item.path && state.apiSelected.method === item.method ? "active" : ""}" data-api-path="${esc(`${item.method} ${item.path}`)}" type="button">
-          <em class="api-method ${item.method.toLowerCase()}">${esc(item.method)}</em>
-          <span><strong>${esc(item.name)}</strong><small>${esc(item.path)}</small></span>
-        </button>`
-      )
-      .join("");
-  }
-
-  function apiDefaultParams(endpoint) {
-    const params = {};
-    for (const param of endpoint?.params || []) {
-      if (param.default !== undefined && param.default !== null && param.default !== "") {
-        params[param.name] = param.default;
-      } else {
-        params[param.name] = "";
-      }
-    }
-    if (endpoint?.path === "/search") {
-      params.s = params.keywords || params.s || "";
-      delete params.keywords;
-    }
-    if (endpoint?.path === "/song/url/v1" && params.id !== undefined) {
-      params.ids = `[${params.id}]`;
-      params.encodeType = "flac";
-      delete params.id;
-    }
-    if (endpoint?.path === "/song/detail" && params.ids !== undefined) {
-      params.c = JSON.stringify(
-        String(params.ids)
-          .split(",")
-          .filter(Boolean)
-          .map((id) => ({ id: id.trim() }))
-      );
-    }
-    return params;
-  }
-
-  function apiUpstreamPath(endpoint) {
-    if (!endpoint) return "";
-    const params = apiDefaultParams(endpoint);
-    const mapped =
-      state.apiPathMap?.[endpoint.path] ||
-      API_PATH_MAP[endpoint.path] ||
-      `/api${endpoint.path}`;
-    return mapped
-      .replace("{uid}", params.uid || state.user?.userId || "")
-      .replace("{id}", params.id || params.uid || params.songId || params.pid || "");
-  }
-
-  function renderApiConsole() {
-    const catalog = state.apiCatalog || [];
-    if (!catalog.length) {
-      els.page.innerHTML = `<div class="page-inner"><div class="loading-state"><span class="spinner"></span><span>正在加载接口目录…</span></div></div>`;
-      return;
-    }
-    const selected = state.apiSelected;
-    const result = state.apiResult;
-    els.page.innerHTML = `
-      <div class="page-inner api-page">
-        <div class="page-head">
-          <div><p class="eyebrow">API CONSOLE / ${catalog.length} ENDPOINTS</p><h1>API 控制台</h1><p class="sub">覆盖 NeteaseCloudMusicApi 文档的 ${catalog.length} 个接口。选择接口、填写参数、查看原始 JSON。</p></div>
-          <span class="date-chip">${apiCategories().length - 1} 个分类</span>
-        </div>
-        <div class="api-layout">
-          <aside class="api-sidebar">
-            <input id="apiSearchInput" type="search" value="${esc(state.apiQuery || "")}" placeholder="搜索接口名称或路径" />
-            <div class="api-categories">
-              ${apiCategories()
-                .map(
-                  (category) =>
-                    `<button class="${state.apiCategory === category ? "active" : ""}" data-api-category="${esc(category)}" type="button">${esc(category)}</button>`
-                )
-                .join("")}
-            </div>
-            <div class="api-endpoint-list" id="apiEndpointList">${renderApiEndpointList()}</div>
-          </aside>
-          <section class="api-main">
-            ${
-              selected
-                ? `<div class="api-detail-head">
-                    <em class="api-method ${selected.method.toLowerCase()}">${esc(selected.method)}</em>
-                    <div><h2>${esc(selected.name)}</h2><p>${esc(selected.description || "暂无说明")}</p></div>
-                  </div>
-                  <div class="api-doc-path"><code>${esc(selected.method)} ${esc(selected.path)}</code><button class="text-button" data-copy-api-path type="button">复制</button></div>
-                  <label class="field"><span>上游接口路径</span><input id="apiUpstreamInput" type="text" value="${esc(apiUpstreamPath(selected))}" spellcheck="false" /></label>
-                  <label class="field"><span>参数 JSON</span><textarea id="apiParamsInput" rows="10" spellcheck="false">${esc(JSON.stringify(apiDefaultParams(selected), null, 2))}</textarea></label>
-                  <div class="api-run-row">
-                    <button class="primary-button" data-api-run type="button" ${state.apiRunning ? "disabled" : ""}>${icon("play")}${state.apiRunning ? "请求中…" : "执行接口"}</button>
-                    <span>只允许 /api/ 开头的网易云接口，登录态自动附带。</span>
-                  </div>
-                  ${
-                    result
-                      ? `<div class="api-result">
-                          <div class="api-result-head"><strong>响应</strong><span>${result.took || 0} ms · ${result.path || ""}</span></div>
-                          <pre>${esc(JSON.stringify(result.data, null, 2))}</pre>
-                        </div>`
-                      : ""
-                  }`
-                : `<div class="api-empty">
-                    <span class="api-empty-icon">${icon("wave")}</span>
-                    <h2>选择一个接口开始调试</h2>
-                    <p>左侧列出文档中的全部接口。选择后可编辑上游路径与参数，直接调用当前登录账号的网易云接口。</p>
-                    <p class="muted-copy">提示：部分接口需要特定参数结构或加密方式，控制台会尽量透传并展示原始返回。</p>
-                  </div>`
-            }
-          </section>
-        </div>
-      </div>`;
-  }
-
-  async function runApiConsole() {
-    if (!state.apiSelected) return;
-    const path = $("apiUpstreamInput")?.value.trim();
-    const raw = $("apiParamsInput")?.value.trim() || "{}";
-    if (!path) {
-      showToast("请填写上游接口路径");
-      return;
-    }
-    let params;
-    try {
-      params = JSON.parse(raw || "{}");
-    } catch {
-      showToast("参数不是合法的 JSON");
-      return;
-    }
-    state.apiRunning = true;
-    renderApiConsole();
-    try {
-      const data = await postJson("/api/ncm", { path, params });
-      state.apiResult = data;
-    } catch (error) {
-      state.apiResult = {
-        path,
-        took: 0,
-        data: { error: error?.message || "请求失败" }
-      };
-    } finally {
-      state.apiRunning = false;
-      renderApiConsole();
-    }
   }
 
   /* ---------------- player ---------------- */
@@ -6541,22 +6188,9 @@
 
   async function initAuth() {
     const authSeq = ++state.authSeq;
-    try {
-      const config = await api("/api/auth/config");
-      if (authSeq !== state.authSeq) return;
-      state.apiConfigured = Boolean(config.apiConfigured);
-    } catch {
-      if (authSeq !== state.authSeq) return;
-      state.apiConfigured = false;
-    }
-
-    els.apiStatus.classList.toggle("is-off", !state.apiConfigured);
-    els.apiStatusText.textContent = state.apiConfigured ? "API READY" : "NO API";
-
-    if (!state.apiConfigured) {
-      setGuest();
-      return;
-    }
+    state.apiConfigured = true;
+    els.apiStatus.classList.remove("is-off");
+    els.apiStatusText.textContent = "直连";
 
     try {
       const session = await api("/api/auth/session");

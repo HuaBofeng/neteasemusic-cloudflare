@@ -257,9 +257,6 @@
             <button class="nav-item" data-route="heart" type="button">
               <svg><use href="#i-heart" /></svg><span>心动模式</span>
             </button>
-            <button class="nav-item" data-route="api" type="button">
-              <svg><use href="#i-copy" /></svg><span>API 控制台</span>
-            </button>
           </nav>
 
           <p class="nav-label">我的音乐</p>
@@ -317,7 +314,7 @@
           </form>
 
           <div class="top-actions">
-            <span class="api-pill" id="apiStatus"><i></i><span id="apiStatusText">API</span></span>
+            <span class="api-pill" id="apiStatus"><i></i><span id="apiStatusText">直连</span></span>
             <button class="top-login" id="loginBtn" type="button" aria-label="登录网易云">
               <svg><use href="#i-login" /></svg><span>登录</span>
             </button>
@@ -617,7 +614,7 @@
           </section>
         </div>
 
-        <p class="login-footnote">登录态保存在本站 HttpOnly Cookie 中，用于请求网易云接口。登录凭据接口优先直连网易云；若站点配置了 API Enhanced，带登录态的歌曲与歌单请求会转发给该 API 实例，请只使用你信任的 API 地址。</p>
+        <p class="login-footnote">登录态保存在本站 HttpOnly Cookie 中，仅用于直连网易云接口。不保存密码，也不会上传到第三方服务。</p>
       </section>
     </div>
 
@@ -743,7 +740,6 @@
             <button data-route="heart" type="button"><svg><use href="#i-heart" /></svg><span>心动模式</span></button>
             <button data-route="parse" type="button"><svg><use href="#i-wave" /></svg><span>音质解析</span></button>
             <button data-route="convert" type="button"><svg><use href="#i-switch" /></svg><span>音频转码</span></button>
-            <button data-route="api" type="button"><svg><use href="#i-copy" /></svg><span>API 控制台</span></button>
           </nav>
           <p class="nav-label">我的音乐</p>
           <nav class="mobile-drawer-nav">

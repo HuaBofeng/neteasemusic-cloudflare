@@ -11,9 +11,7 @@ Copyright © 2026 HuaBofeng
 
 ## 使用的第三方项目
 
-- [NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)：网易云音乐 API 实例，MIT License。
 - [SPlayer](https://github.com/imsyy/SPlayer)：界面与交互参考。
-- [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)：原始 API 实现。
 - [wasm-media-encoders](https://github.com/arseneyr/wasm-media-encoders)：浏览器端 LAME MP3 与 Ogg Vorbis 编码器（MIT），许可证保存在 `public/assets/audio/LICENSE-wasm-media-encoders`。
 - [@audio/encode-flac](https://github.com/audiojs/encode/tree/main/packages/encode-flac)：基于 libFLAC / libflacjs 的 FLAC 编码器（MIT / BSD-3-Clause），许可证保存在 `public/assets/flac/`。
 

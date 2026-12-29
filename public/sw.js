@@ -1,4 +1,4 @@
-const CACHE = "shengyu-v32";
+const CACHE = "shengyu-v33";
 const SHELL = [
   "/",
   "/index.html",
@@ -15,9 +15,7 @@ const SHELL = [
   "/assets/favicon.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
-  "/manifest.webmanifest",
-  "/api-catalog.json",
-  "/api-map.json"
+  "/manifest.webmanifest"
 ];
 
 self.addEventListener("install", (event) => {

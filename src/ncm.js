@@ -2,9 +2,7 @@
 /**
  * 声屿 · NetEase transport
  *
- * 默认请求 NETEASE_API_BASE（NeteaseCloudMusicApi Enhanced），
- * 未配置时使用 https://musicapi.huabofeng.eu.org。
- * 未配置时回退到 music.163.com / interface.music.163.com 直连。
+ * 直接请求 music.163.com / interface.music.163.com。
  * 登录态由 Worker 的 HttpOnly Session Cookie 或环境变量 NCM_COOKIE 提供。
  */
 
@@ -165,213 +163,6 @@ export function csrfToken(cookie) {
 
 const API_DOMAINS = ["https://music.163.com", "https://interface.music.163.com"];
 
-/**
- * DATA_SOURCE=api 时走 NETEASE_API_BASE；
- * DATA_SOURCE=direct 时直连网易云。
- * 未配置 API 地址时自动使用 direct。
- */
-let NCM_API_BASE = "";
-let NCM_MODE = "api";
-
-export function configureNcm(env = {}) {
-  const configuredBase = String(
-    env?.NETEASE_API_BASE ||
-      env?.NCM_API_BASE ||
-      "https://musicapi.huabofeng.eu.org"
-  ).replace(/\/+$/, "");
-  NCM_MODE = env?.DATA_SOURCE === "direct" || !configuredBase ? "direct" : "api";
-  NCM_API_BASE = NCM_MODE === "api" ? configuredBase : "";
-}
-
-const EXTERNAL_PATH_MAP = {
-  "/nuser/account/get": "/user/account",
-  "/v3/song/detail": "/song/detail",
-  "/v6/playlist/detail": "/playlist/detail",
-  "/song/enhance/player/url/v1": "/song/url/v1",
-  "/song/enhance/player/url": "/song/url",
-  "/v2/banner/get": "/banner",
-  "/personalized/playlist": "/personalized",
-  "/discovery/newAlbum": "/album/new",
-  "/artist/top": "/top/artists",
-  "/song/lyric": "/lyric",
-  "/song/lyric/v1": "/lyric/new",
-  "/cloudsearch/pc": "/search",
-  "/search/get": "/search",
-  "/search/suggest/web": "/search/suggest",
-  "/search/defaultkeyword/get": "/search/default",
-  "/hotsearchlist/get": "/search/hot/detail",
-  "/toplist": "/toplist",
-  "/playlist/list": "/top/playlist",
-  "/playlist/catalogue": "/playlist/catlist",
-  "/playlist/create": "/playlist/create",
-  "/playlist/cover/update": "/playlist/cover/update",
-  "/playlist/desc/update": "/playlist/desc/update",
-  "/playlist/tags/update": "/playlist/tags/update",
-  "/playlist/update/name": "/playlist/name/update",
-  "/playlist/order/update": "/playlist/order/update",
-  "/playlist/manipulate/tracks": "/playlist/tracks",
-  "/playlist/remove": "/playlist/delete",
-  "/playlist/subscribers": "/playlist/subscribers",
-  "/playlist/update/privacy": "/playlist/privacy",
-  "/user/playlist": "/user/playlist",
-  "/subcount": "/user/subcount",
-  "/user/level": "/user/level",
-  "/user/profile/update": "/user/update",
-  "/song/like/get": "/likelist",
-  "/album/new": "/album/new",
-  "/album/sublist": "/album/sublist",
-  "/artist/sublist": "/artist/sublist",
-  "/artist/mvs": "/artist/mv",
-  "/artist/introduction": "/artist/desc",
-  "/mv/all": "/mv/all",
-  "/v1/mv/detail": "/mv/detail",
-  "/song/enhance/play/mv/url": "/mv/url",
-  "/login/qrcode/unikey": "/login/qr/key",
-  "/login/qrcode/client/login": "/login/qr/check",
-  "/w/login": "/login",
-  "/w/login/cellphone": "/login/cellphone",
-  "/sms/captcha/sent": "/captcha/sent",
-  "/v1/discovery/recommend/songs": "/recommend/songs",
-  "/v1/discovery/recommend/resource": "/recommend/resource",
-  "/v1/discovery/simiSong": "/simi/song",
-  "/discovery/simiArtist": "/simi/artist",
-  "/v1/play/record": "/user/record",
-  "/v1/cloud/get": "/user/cloud",
-  "/v1/cloud/get/byids": "/user/cloud/detail",
-  "/cloud/user/song/match": "/cloud/match",
-  "/cloud/del": "/cloud/del",
-  "/cloud/upload/check": "/cloud",
-  "/nos/token/alloc": "/nos/token/alloc",
-  "/upload/cloud/info/v2": "/cloud/upload/info",
-  "/cloud/pub/v2": "/cloud/pub",
-  "/resource/comments/add": "/comment",
-  "/v1/comment/like": "/comment/like",
-  "/v1/comment/unlike": "/comment/like",
-  "/cloudvideo/allvideo/sublist": "/cloudvideo/allvideo/sublist",
-  "/v1/discovery/simiArtist": "/simi/artist"
-};
-
-function externalPath(path) {
-  const withoutApi = String(path || "").replace(/^\/api(?=\/|$)/, "") || "/";
-  const raw = withoutApi.startsWith("/") ? withoutApi : `/${withoutApi}`;
-  const versionless = raw.replace(/^\/v\d+(?=\/)/, "");
-  const mapped = EXTERNAL_PATH_MAP[versionless] || EXTERNAL_PATH_MAP[raw] || versionless;
-
-  const artist = versionless.match(/^\/artist\/(\d{1,20})$/);
-  if (artist) return { path: "/artists", extra: { id: artist[1] } };
-  const artistAlbums = versionless.match(/^\/artist\/albums\/(\d{1,20})$/);
-  if (artistAlbums) return { path: "/artist/album", extra: { id: artistAlbums[1] } };
-  const album = versionless.match(/^\/album\/(\d{1,20})$/);
-  if (album) return { path: "/album", extra: { id: album[1] } };
-  const user = versionless.match(/^\/user\/detail\/(\d{1,20})$/);
-  if (user) return { path: "/user/detail", extra: { uid: user[1] } };
-  const follows = versionless.match(/^\/user\/(getfollows|getfolloweds)\/(\d{1,20})$/);
-  if (follows) {
-    return {
-      path: follows[1] === "getfollows" ? "/user/follows" : "/user/followeds",
-      extra: { uid: follows[2] }
-    };
-  }
-  const mvSub = versionless.match(/^\/mv\/(sub|unsub)$/);
-  if (mvSub) return { path: `/mv/${mvSub[1]}`, extra: {} };
-  const artistSub = versionless.match(/^\/artist\/(sub|unsub)$/);
-  if (artistSub) return { path: `/artist/${artistSub[1]}`, extra: {} };
-  const albumSub = versionless.match(/^\/album\/(sub|unsub)$/);
-  if (albumSub) return { path: `/album/${albumSub[1]}`, extra: {} };
-  const userFollow = versionless.match(/^\/user\/(follow|delfollow)$/);
-  if (userFollow) return { path: "/follow", extra: {} };
-  const commentLike = versionless.match(/^\/v1\/comment\/(like|unlike)$/);
-  if (commentLike) return { path: "/comment/like", extra: {} };
-  const threadComments = versionless.match(/^\/resource\/comments\/([^/]+)$/);
-  if (threadComments) {
-    const thread = decodeURIComponent(threadComments[1]);
-    const type =
-      thread.startsWith("R_SO")
-        ? "music"
-        : thread.startsWith("R_MV")
-          ? "mv"
-          : thread.startsWith("A_PL")
-            ? "playlist"
-            : thread.startsWith("A_AL")
-              ? "album"
-              : thread.startsWith("R_VI")
-                ? "video"
-                : thread.startsWith("A_EV")
-                  ? "event"
-                  : "music";
-    const idMatch = thread.match(/(\d+)$/);
-    return { path: `/comment/${type}`, extra: { id: idMatch?.[1] || thread } };
-  }
-
-  return { path: mapped, extra: {} };
-}
-
-function prepareExternalParams(originalPath, mapped, params = {}, cookie = "") {
-  const out = { ...(mapped.extra || {}) };
-  for (const [key, value] of Object.entries(params || {})) {
-    if (value === undefined || value === null || key === "csrf_token") continue;
-    out[key] = value;
-  }
-
-  if (originalPath.includes("/v3/song/detail") && out.c) {
-    try {
-      const list = JSON.parse(out.c);
-      out.ids = list.map((item) => item.id).filter(Boolean).join(",");
-    } catch {
-      /* keep original */
-    }
-    delete out.c;
-  }
-  if (originalPath.includes("/song/enhance/player/url")) {
-    const ids = String(out.ids || out.id || "").replace(/[\[\]]/g, "");
-    if (ids) out.id = ids.split(",")[0];
-    delete out.ids;
-  }
-  if (mapped.path === "/user/cloud/detail") {
-    const raw = Array.isArray(out.songIds)
-      ? out.songIds[0]
-      : String(out.songIds || "").replace(/[\[\]]/g, "").split(",")[0];
-    if (raw) out.id = String(raw).trim();
-    delete out.songIds;
-  }
-  if (mapped.path === "/captcha/sent" && out.cellphone && !out.phone) {
-    out.phone = out.cellphone;
-    delete out.cellphone;
-  }
-  if (mapped.path === "/login" && out.username && !out.email) {
-    out.email = out.username;
-    delete out.username;
-  }
-  if (mapped.path === "/mv/detail" && out.id && !out.mvid) {
-    out.mvid = out.id;
-    delete out.id;
-  }
-  if (mapped.path === "/mv/sub" || mapped.path === "/mv/unsub") {
-    if (out.id && !out.mvid) out.mvid = out.id;
-    delete out.id;
-  }
-  if (mapped.path === "/artist/mv" && out.artistId && !out.id) {
-    out.id = out.artistId;
-    delete out.artistId;
-  }
-  if (mapped.path === "/login/cellphone" && out.phone && !out.cellphone) {
-    out.cellphone = out.phone;
-  }
-  if (
-    (mapped.path === "/search" ||
-      mapped.path === "/cloudsearch" ||
-      mapped.path === "/search/suggest") &&
-    out.s &&
-    !out.keywords
-  ) {
-    out.keywords = out.s;
-    delete out.s;
-  }
-  if (cookie && !out.cookie) out.cookie = clientCookie(cookie);
-  return out;
-}
-
-
 function encodeParams(params) {
   const body = new URLSearchParams();
   for (const [key, value] of Object.entries(params || {})) {
@@ -398,62 +189,30 @@ async function parseJsonResponse(response) {
 const WRITE_PATH_RE =
   /\/(?:create|update|delete|del|add|remove|subscribe|unsubscribe|sub|unsub|like|unlike|import|match|pub|upload|manipulate|order|follow|forward|report|share|send|verify|register|login|logout|activate|comment)(?:\/|$)/i;
 
-function ncmRequestError(error, label, timeoutCode) {
-  if (error instanceof NcmError) return error;
-  if (error?.name === "AbortError") {
-    return new NcmError(`${label}响应超时`, 504, timeoutCode);
+/**
+ * 直连网易云官方接口。
+ * @param {string} path 例如 "/api/v6/playlist/detail"
+ * @param {object} params
+ * @param {{cookie?:string,timeout?:number,domain?:string,noCsrf?:boolean}} opts
+ */
+export async function ncmRequest(path, params = {}, opts = {}) {
+  const normalized = path.startsWith("/api/")
+    ? path
+    : `/api/${String(path).replace(/^\/+/, "")}`;
+  const cookie = opts.cookie ? clientCookie(opts.cookie) : "";
+  const body = encodeParams(params);
+  if (!opts.noCsrf && !body.has("csrf_token")) {
+    body.set("csrf_token", csrfToken(opts.cookie));
   }
-  return new NcmError(`无法连接${label}：${error?.message || "网络错误"}`, 502, "NCM_NETWORK");
-}
-
-async function requestApiEnhanced(path, params, opts, cookie) {
-  const mapped = externalPath(path);
-  const externalBody = encodeParams(
-    prepareExternalParams(path, mapped, params, opts.cookie || "")
-  );
-  const useGet =
-    mapped.path === "/search" ||
-    mapped.path === "/cloudsearch" ||
-    mapped.path === "/search/suggest";
-  const query = externalBody.toString();
-  const target = useGet
-    ? `${NCM_API_BASE}${mapped.path}${query ? `?${query}` : ""}`
-    : `${NCM_API_BASE}${mapped.path}`;
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(),
-    Number(opts.timeout || 15000)
-  );
-  try {
-    const response = await fetch(target, {
-      method: useGet ? "GET" : "POST",
-      headers: {
-        Accept: "application/json, text/plain, */*",
-        ...(useGet ? {} : { "Content-Type": "application/x-www-form-urlencoded" }),
-        "User-Agent": USER_AGENT,
-        ...(cookie ? { Cookie: cookie } : {})
-      },
-      ...(useGet ? {} : { body: externalBody }),
-      redirect: "follow",
-      signal: controller.signal
-    });
-    const data = await parseJsonResponse(response);
-    const code = typeof data?.code === "number" ? data.code : null;
-    const qrPollCodes = [800, 801, 802, 803];
-    if (code === null || code === 200 || qrPollCodes.includes(code)) return data;
-    throw new NcmError(
-      data?.message || data?.msg || `API Enhanced 返回异常（${code}）`,
-      502,
-      "NCM_API_ERROR"
-    );
-  } catch (error) {
-    throw ncmRequestError(error, "API Enhanced", "NCM_TIMEOUT");
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function requestDirect(normalized, opts, cookie, headers, body, isWrite) {
+  const headers = {
+    Accept: "application/json, text/plain, */*",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "User-Agent": USER_AGENT,
+    Referer: "https://music.163.com",
+    Origin: "https://music.163.com",
+    ...(cookie ? { Cookie: cookie } : {})
+  };
+  const isWrite = WRITE_PATH_RE.test(normalized);
   const domains = opts.domain ? [opts.domain] : API_DOMAINS;
   let lastError = null;
   for (const domain of domains) {
@@ -488,54 +247,22 @@ async function requestDirect(normalized, opts, cookie, headers, body, isWrite) {
       }
       return data;
     } catch (error) {
-      lastError = ncmRequestError(error, "网易云", "NCM_TIMEOUT");
+      lastError =
+        error?.name === "AbortError"
+          ? new NcmError("网易云接口响应超时", 504, "NCM_TIMEOUT")
+          : error instanceof NcmError
+            ? error
+            : new NcmError(
+                `无法连接网易云：${error?.message || "网络错误"}`,
+                502,
+                "NCM_NETWORK"
+              );
       if (isWrite) throw lastError;
     } finally {
       clearTimeout(timer);
     }
   }
   throw lastError || new NcmError("网易云接口请求失败", 502, "NCM_FAILED");
-}
-
-/**
- * 调用网易云 /api/* 接口。
- * @param {string} path 例如 "/api/v6/playlist/detail"
- * @param {object} params
- * @param {{cookie?:string,timeout?:number,domain?:string,noCsrf?:boolean,direct?:boolean}} opts
- */
-export async function ncmRequest(path, params = {}, opts = {}) {
-  const normalized = path.startsWith("/api/")
-    ? path
-    : `/api/${String(path).replace(/^\/+/, "")}`;
-  const cookie = opts.cookie ? clientCookie(opts.cookie) : "";
-  const body = encodeParams(params);
-  if (!opts.noCsrf && !body.has("csrf_token")) {
-    body.set("csrf_token", csrfToken(opts.cookie));
-  }
-  const headers = {
-    Accept: "application/json, text/plain, */*",
-    "Content-Type": "application/x-www-form-urlencoded",
-    "User-Agent": USER_AGENT,
-    Referer: "https://music.163.com",
-    Origin: "https://music.163.com",
-    ...(cookie ? { Cookie: cookie } : {})
-  };
-  const isWrite = WRITE_PATH_RE.test(normalized);
-
-  if (NCM_API_BASE && !opts.direct) {
-    const directOnly =
-      /^\/api\/(?:nos\/|upload\/cloud|cloud\/upload|cloud\/pub|cloud\/del|song\/enhance\/(?:player\/url|play\/mv\/url)|w\/login|login|captcha|sms|register|activate|logout)/.test(
-        String(path || "")
-      );
-    if (!directOnly) {
-      try {
-        return await requestApiEnhanced(path, params, opts, cookie);
-      } catch (error) {
-        if (isWrite) throw error;
-      }
-    }
-  }
-  return requestDirect(normalized, opts, cookie, headers, body, isWrite);
 }
 
 export async function ncmGet(path, params = {}, opts = {}) {

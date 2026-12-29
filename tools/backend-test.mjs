@@ -172,17 +172,6 @@ try {
   check("parse-batch", false, `THROW ${e.message}`);
 }
 
-// generic console
-try {
-  const consoleResult = await call("/api/ncm", {
-    method: "POST",
-    body: { path: "/api/v1/cloud/get", params: { limit: 1, offset: 0 } }
-  });
-  check("ncm-console", consoleResult.status === 200, JSON.stringify(consoleResult.data).slice(0, 150));
-} catch (e) {
-  check("ncm-console", false, `THROW ${e.message}`);
-}
-
 const failed = results.filter((item) => !item.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) {
