@@ -297,7 +297,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "3.0.1";
+  const APP_VERSION = "3.0.2";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -1101,7 +1101,7 @@
       }
     } catch (error) {
       if (seq !== state.routeSeq) return;
-      if (error?.status === 401) setGuest();
+      if (error?.status === 401) setGuest({ preserveAuth: true });
       if (error?.status === 401 && ["daily", "liked", "favorites", "cloud", "profile"].includes(routeInfo.name)) {
         renderLoginPrompt(
           routeInfo.name === "daily"
@@ -6186,6 +6186,11 @@
 
   /* ---------------- auth ---------------- */
 
+  function refreshAuthPage() {
+    const name = state.route?.name;
+    if (name === "profile" || name === "settings") route();
+  }
+
   async function initAuth() {
     const authSeq = ++state.authSeq;
     state.apiConfigured = true;
@@ -6200,9 +6205,11 @@
       } else {
         setGuest();
       }
+      refreshAuthPage();
     } catch {
       if (authSeq !== state.authSeq) return;
       setGuest();
+      refreshAuthPage();
     }
   }
 
@@ -6258,8 +6265,8 @@
     loadLikedIds();
   }
 
-  function setGuest() {
-    state.authSeq += 1;
+  function setGuest(options = {}) {
+    if (!options.preserveAuth) state.authSeq += 1;
     state.authEpoch += 1;
     state.user = null;
     state.likedIds.clear();
