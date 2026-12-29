@@ -297,7 +297,7 @@
   };
 
   const audio = els.audio;
-  const APP_VERSION = "3.0.0";
+  const APP_VERSION = "3.0.1";
   const REPO_URL = "https://github.com/HuaBofeng/neteasemusic-cloudflare";
 
   const PAGE_COPYRIGHT_HTML = `
@@ -6349,8 +6349,8 @@
     closeNowPlaying();
     els.queueDrawer.hidden = true;
     els.loginModal.hidden = false;
-    els.loginDialog.classList.toggle("is-unconfigured", !state.apiConfigured);
-    els.loginConfigNote.hidden = state.apiConfigured;
+    els.loginDialog.classList.remove("is-unconfigured");
+    els.loginConfigNote.hidden = true;
     switchAuthTab(state.activeAuthTab || "qr");
   }
 
@@ -6380,14 +6380,8 @@
     hideMessage(els.cookieMessage);
 
     if (tab === "qr") {
-      if (state.apiConfigured) {
-        if (!state.qrKey || els.qrImage.hidden) loadQr();
-        else startQr();
-      } else {
-        els.qrLoading.hidden = false;
-        els.qrLoading.textContent = "登录服务暂时不可用";
-        els.qrTip.textContent = "请稍后刷新，或改用 Cookie 登录";
-      }
+      if (!state.qrKey || els.qrImage.hidden) loadQr();
+      else startQr();
     } else {
       stopQr();
       const target =
@@ -6401,7 +6395,7 @@
   }
 
   async function loadQr() {
-    if (!state.apiConfigured || state.qrStarting) return;
+    if (state.qrStarting) return;
     state.qrStarting = true;
     stopQr();
     state.qrKey = "";
